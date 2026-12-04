@@ -176,7 +176,8 @@ const R2 = "https://pub-32ade8e1209149f980ffe2aa4ddc6c99.r2.dev/media-library/";
 
 const SEVA_IMAGES = {
   "sqft-seva-campaign": R2 + "1786528614525-1786528613759-ChatGPTImageAug122026022735PM.webp",
-  "brick-seva-campaign": R2 + "1785588189215-1785588187426-brick-hero-desk.webp",
+  "brickseva": R2 + "1785588189215-1785588187426-brick-hero-desk.webp",
+  "brick-seva-campaign": R2 + "1785588189215-1785588187426-brick-hero-desk.webp", // old address, for donations made before the rename
   "anna-daan-seva": R2 + "1785586501452-1785586500800-annadan-banner-desk.webp",
   "gau-seva": R2 + "1785586948250-1785586945893-Gau-banner-desk.webp",
   "gita-daan-seva": R2 + "1786195248602-1786195247509-gita-hero-desk.webp",
@@ -274,11 +275,11 @@ const NON_PAGE_SOURCES = new Set(["admin-manual", "recovered-subscription-backfi
 
 // The 6 core sevas map their donation category and seva-name keywords to the
 // seva's dedicated campaign page. We use this for the footer button so a
-// pending donation for (say) Brick Seva points at /brick-seva-campaign
+// pending donation for (say) Brick Seva points at /brickseva
 // instead of a generic page.
 const SEVA_LINK_SUFFIXES = [
   { types: ["SQFT"], keys: ["square foot", "square feet", "sq ft", "sqft"], path: "sqft-seva-campaign" },
-  { types: ["BRICK"], keys: ["brick"], path: "brick-seva-campaign" },
+  { types: ["BRICK"], keys: ["brick"], path: "brickseva" },
   { types: ["ANNADAAN", "ANN", "ANNADANA"], keys: ["anna daan", "anna-daan", "annadaan", "annadana", "annadan"], path: "anna-daan-seva" },
   { types: ["GO SEVA", "GOSEVA"], keys: ["gau seva", "gau-seva", "go seva", "cow", "goshala"], path: "gau-seva" },
   { types: ["BD", "GITA"], keys: ["gita daan", "gita-daan", "gita dan", "gita", "bhagavad gita"], path: "gita-daan-seva" },
@@ -310,7 +311,8 @@ const FESTIVAL_PAGES = new Set([
   "subhojanam",
   "vijayadashami",
   "sqft-seva-campaign",
-  "brick-seva-campaign",
+  "brickseva",
+  "brick-seva-campaign", // old address of /brickseva; kept for earlier pending records
   "pitru-paksha",
   "radhashtami",
   "govardhan-puja",
@@ -324,7 +326,7 @@ const FESTIVAL_PAGES = new Set([
 // place them without the occasion.
 //
 // Only festival pages belong here. On the 6 core seva pages the seva name IS
-// the campaign ("Brick Seva" on /brick-seva-campaign), so a label there would
+// the campaign ("Brick Seva" on /brickseva), so a label there would
 // only repeat itself — and buildPendingFields would drop it anyway.
 const CAMPAIGN_LABELS = {
   janmashtami: "Sri Krishna Janmashtami",
