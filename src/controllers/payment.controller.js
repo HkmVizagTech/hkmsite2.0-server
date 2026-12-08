@@ -6,6 +6,7 @@ const { sanitizeBannerImage } = require('../services/pageBanner.service');
 const { recordPaymentFailure, recordDowntime } = require('../services/paymentFailure.service');
 
 const { cleanMobile, isValidMobile, MOBILE_MESSAGE } = require('../utils/mobile');
+const { cleanPan, isValidPan, PAN_MESSAGE } = require('../utils/pan');
 const { completeDonation, markDonationCompleted, runPostCompletionPipeline, handleSubscriptionCharged } = require('../services/paymentCompletion.service');
 
 // Smallest donation we will take, in rupees. Anything under this costs
@@ -334,6 +335,10 @@ const paymentController = {
         if (!isValidMobile(cleaned)) return res.status(400).send(MOBILE_MESSAGE);
       }
 
+      // A PAN that was sent must be a real one (strict format, see utils/pan.js): it goes on the 80G receipt.
+      const panGiven = panNumber || req.body.panNumber;
+      if (panGiven && !isValidPan(panGiven)) return res.status(400).send(PAN_MESSAGE);
+
       const razorpay = createRazorpayInstance(req.body.account);
       if (!razorpay) return res.status(500).json({ message: 'Razorpay keys not configured on server' });
       const { account, instance } = razorpay;
@@ -379,7 +384,7 @@ const paymentController = {
         legacySevaId,
         message: message || undefined,
         paymentAccount: account.name,
-        panNumber: panNumber || req.body.panNumber,
+        panNumber: cleanPan(panNumber || req.body.panNumber) || undefined,
         certificate: certificate || req.body.certificate,
         sevakName: sevakName || req.body.sevakName || undefined,
         sevaDate: sevaDate || req.body.sevaDate || undefined,
@@ -460,6 +465,10 @@ const paymentController = {
         if (!isValidMobile(cleaned)) return res.status(400).send(MOBILE_MESSAGE);
       }
 
+      // A PAN that was sent must be a real one (strict format, see utils/pan.js): it goes on the 80G receipt.
+      const panGiven = panNumber || req.body.panNumber;
+      if (panGiven && !isValidPan(panGiven)) return res.status(400).send(PAN_MESSAGE);
+
       const razorpay = createRazorpayInstance(req.body.account);
       if (!razorpay) return res.status(500).json({ message: 'Razorpay keys not configured on server' });
       const { account, instance } = razorpay;
@@ -517,7 +526,7 @@ const paymentController = {
         sourcePage,
         sevaName,
         paymentAccount: account.name,
-        panNumber: panNumber || req.body.panNumber,
+        panNumber: cleanPan(panNumber || req.body.panNumber) || undefined,
         certificate: certificate || req.body.certificate,
         subscriptionId: subscription.id,
         isRecurring: true,

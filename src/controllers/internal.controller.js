@@ -1,4 +1,5 @@
 const { donorModel } = require("../models/donor.model");
+const { cleanPan, isValidPan } = require("../utils/pan");
 const { donationModel } = require("../models/donation.model");
 const { toEnglish } = require("../utils/toEnglish");
 
@@ -662,8 +663,8 @@ const internalController = {
         }
       }
       if (typeof panNumber === "string" && panNumber.trim()) {
-        const pan = panNumber.trim().toUpperCase();
-        if (/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) && pan !== donor.panNumber) {
+        const pan = cleanPan(panNumber);
+        if (isValidPan(pan) && pan !== donor.panNumber) {
           donor.panNumber = pan;
           changed.push("panNumber");
         }

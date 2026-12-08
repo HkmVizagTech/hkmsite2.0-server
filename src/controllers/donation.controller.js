@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { cleanPan, isValidPan, PAN_MESSAGE } = require('../utils/pan');
 const { donationModel } = require("../models/donation.model");
 const { createRazorpayInstance } = require("./payment.controller");
 const { IST, istDayStart, istDayEnd } = require("../config/timezone");
@@ -498,6 +499,10 @@ const donationController = {
 
       const name = String(donorName || "").trim();
       const amt = Number(amount);
+      // A PAN that was sent must be a real one (strict format, see utils/pan.js): it goes on the 80G receipt.
+      if (panNumber && !isValidPan(panNumber)) {
+        return res.status(400).json({ message: PAN_MESSAGE });
+      }
       const utr = String(utrNumber || "").trim();
 
       if (!name) return res.status(400).json({ success: false, message: "Donor name is required." });
@@ -567,7 +572,7 @@ const donationController = {
         manualEntryNote: manualEntryNote || undefined,
         manualEnteredBy: req.user?.userId || undefined,
         dccEnrolledById,
-        panNumber: panNumber || undefined,
+        panNumber: cleanPan(panNumber) || undefined,
         certificate: !!certificate,
         wantPrasadam: !!wantPrasadam,
         // Kept for 80G as well as for prasadam: this is the only address a
@@ -833,6 +838,9 @@ const donationController = {
       if (!donorName || !amount) {
         return res.status(400).json({ message: "Name and amount are required" });
       }
+      if (panNumber && !isValidPan(panNumber)) {
+        return res.status(400).json({ message: PAN_MESSAGE });
+      }
       let resolvedFestivalId = festivalId;
       if (!resolvedFestivalId && festivalSlug) {
         try {
@@ -853,7 +861,7 @@ const donationController = {
         transactionId,
         festivalId: resolvedFestivalId,
         festivalSlug,
-        panNumber,
+        panNumber: cleanPan(panNumber) || undefined,
         certificate,
         wantPrasadam,
         prasadamAddress,

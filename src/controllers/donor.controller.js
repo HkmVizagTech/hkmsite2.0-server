@@ -4,7 +4,7 @@ const { userModel } = require("../models/user.model");
 const { donorIssueModel } = require("../models/donorIssue.model");
 const { IST } = require("../config/timezone");
 
-const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const { cleanPan, isValidPan } = require("../utils/pan");
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Our own donation records only tell us what's already been CHARGED, not
@@ -101,9 +101,9 @@ const donorController = {
       }
 
       if (req.body.panNumber !== undefined) {
-        const pan = String(req.body.panNumber).trim().toUpperCase();
-        if (pan && !PAN_REGEX.test(pan)) {
-          return res.status(400).json({ success: false, message: "Please enter a valid PAN (e.g. ABCDE1234F)." });
+        const pan = cleanPan(req.body.panNumber);
+        if (pan && !isValidPan(req.body.panNumber)) {
+          return res.status(400).json({ success: false, message: "Please enter a valid PAN (e.g. ABCPE1234F)." });
         }
         updates.panNumber = pan || undefined;
       }
