@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const { cleanPan, isValidPan, PAN_MESSAGE } = require('../utils/pan');
+const { groupSevaTotals } = require('../utils/sevaGroup');
 const { donationModel } = require("../models/donation.model");
 const { createRazorpayInstance } = require("./payment.controller");
 const { IST, istDayStart, istDayEnd } = require("../config/timezone");
@@ -77,6 +78,7 @@ const donationController = {
         sevaAgg,
         needsAttentionCount,
         todayAgg,
+        sevaMonthAgg,
       ] = await Promise.all([
         // Total collected (completed only)
         donationModel.aggregate([
@@ -143,6 +145,17 @@ const donationController = {
           { $match: { ...completedBase, createdAt: { $gte: istDayStart(new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(now)) } } },
           { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
         ]),
+        // Seva-wise split for this month only (completed)
+        donationModel.aggregate([
+          { $match: { ...completedBase, createdAt: { $gte: startOfMonth } } },
+          {
+            $group: {
+              _id: { $ifNull: [{ $ifNull: ["$sevaName", "$type"] }, "General"] },
+              value: { $sum: "$amount" },
+              count: { $sum: 1 },
+            },
+          },
+        ]),
       ]);
 
       const totalCollected = totalAgg[0]?.total || 0;
@@ -182,6 +195,11 @@ const donationController = {
           needsAttentionCount,
           monthly,
           sevaWise,
+          // The same split with spellings of one seva merged (utils/sevaGroup.js), all time and this month.
+          sevaGroups: {
+            all: groupSevaTotals(sevaWise),
+            month: groupSevaTotals(sevaMonthAgg.map((s) => ({ name: s._id, value: s.value, count: s.count }))),
+          },
         },
       });
     } catch (err) {

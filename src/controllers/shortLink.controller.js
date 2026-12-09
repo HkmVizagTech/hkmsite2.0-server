@@ -92,7 +92,7 @@ const shortLinkController = {
         code,
         path,
         label: String(b.label || "").trim().slice(0, 120),
-        createdBy: req.user && req.user._id,
+        createdBy: req.user && (req.user.userId || req.user._id),
       });
       return res.status(201).json({ link });
     } catch (err) {
