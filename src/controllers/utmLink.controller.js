@@ -64,8 +64,9 @@ const mostCommonPage = (pages) => {
 const utmLinkController = {
   list: async (req, res) => {
     try {
-      const scope = req.query.scope === "donations-page" ? "donations-page" : "site";
       const marketing = req.user && req.user.role === "marketing";
+      // Marketing works on the website's pages only, not the standalone /donations page.
+      const scope = req.query.scope === "donations-page" && !marketing ? "donations-page" : "site";
       const me = userIdOf(req);
       const mine = (rec) => !!rec.createdBy && String(rec.createdBy) === me;
       // A link belongs to the admin that made it; older ones (made before this was recorded) go by their page.
@@ -185,7 +186,7 @@ const utmLinkController = {
         createdByName = (u && u.name) || "";
       }
 
-      const admin = b.admin === "donations-page" ? "donations-page" : "site";
+      const admin = b.admin === "donations-page" && req.user.role !== "marketing" ? "donations-page" : "site";
       const link = await utmLinkModel.findOneAndUpdate(
         { path, admin },
         {
