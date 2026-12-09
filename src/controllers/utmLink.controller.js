@@ -5,11 +5,24 @@ const { userModel } = require("../models/user.model");
 const { toSitePath } = require("./shortLink.controller");
 
 // Saved UTM links (Admin → Donations → Reports → UTM Builder).
-//   GET    /utm-links       every saved link, newest first, with its short-link clicks and the donations it brought
-//   POST   /utm-links       { url, shortCode? }  save a link the builder made (same link again: refreshed, not doubled)
+//   GET    /utm-links       every UTM link, newest first, with its short-link opens and the donations it brought:
+//                            links saved from the builder, short links, and every UTM found on a donation that was
+//                            made somewhere else (Meta Ads, WhatsApp tools...), so no campaign is missing
+//   POST   /utm-links       { url, shortCode?, admin }  save a link the builder made (same link again in the same admin:
+//                            refreshed, not doubled)
 //   DELETE /utm-links/:id   remove a link from the list (its short link, if any, keeps working)
 
 const UTM_KEYS = ["source", "medium", "campaign", "content", "term"];
+
+// The two donation admins are kept apart, as their other reports are:
+//   ?scope=donations-page  /donations/admin: the standalone /donations page (and pages under it)
+//   (default)              /admin/donations: every other page, same donations as its UTM Analytics report
+const DONATIONS_DOMAIN_PATTERN = /^donations(\/|$)/;
+const DONATION_SCOPES = {
+  "donations-page": { $or: [{ sourcePage: DONATIONS_DOMAIN_PATTERN }, { sourcePage: "/donations" }, { type: "Donation" }] },
+  site: { sourcePage: { $not: DONATIONS_DOMAIN_PATTERN }, dccEnrolledById: { $in: [null, 36] } },
+};
+const isDonationsPagePath = (page) => /^\/?donations(\/|\?|$)/.test(String(page || ""));
 
 /** { page, source, medium, campaign, content, term } read from a site path such as /brickseva?utm_source=x */
 function parsePath(path) {
@@ -23,20 +36,43 @@ function parsePath(path) {
 // through the link carries on their donation.
 const keyOf = (o) => UTM_KEYS.map((k) => String(o[k] || "").trim().toLowerCase()).join("|");
 
+// What lib/tracking.ts on the website records when a visitor had no UTM link: "direct / none", a search engine
+// ("google / organic") or another website ("<host> / referral"), always without a campaign.
+const isAutoAttribution = (u) =>
+  !u.campaign && !u.content && !u.term && (u.source === "direct" || ["none", "organic", "referral"].includes(u.medium));
+
+// The page most donations with this UTM were made on, as a path ("donations" -> "/donations").
+const mostCommonPage = (pages) => {
+  const n = new Map();
+  for (const p of pages || []) if (p && !["admin-manual", "unknown"].includes(p)) n.set(p, (n.get(p) || 0) + 1);
+  const top = [...n.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!top) return "";
+  return top[0].startsWith("/") ? top[0] : `/${top[0]}`;
+};
+
 const utmLinkController = {
-  list: async (_req, res) => {
+  list: async (req, res) => {
     try {
+      const scope = req.query.scope === "donations-page" ? "donations-page" : "site";
+      // A link belongs to the admin that made it; older ones (made before this was recorded) go by their page.
+      const inScope = (rec, page) => (rec.admin ? rec.admin === scope : (scope === "donations-page") === isDonationsPagePath(page));
       const [saved, shorts, stats] = await Promise.all([
         utmLinkModel.find().sort({ createdAt: -1 }).limit(1000).lean(),
         shortLinkModel.find().lean(),
+        // Every UTM on a donation, any status: started (all attempts) and completed (count, amount).
         donationModel.aggregate([
-          { $match: { status: "completed", "utm.campaign": { $nin: [null, ""] } } },
+          { $match: { ...DONATION_SCOPES[scope], "utm.source": { $nin: [null, ""] } } },
           {
             $group: {
               _id: Object.fromEntries(UTM_KEYS.map((k) => [k, { $toLower: { $trim: { input: { $ifNull: [`$utm.${k}`, ""] } } } }])),
-              count: { $sum: 1 },
-              amount: { $sum: { $toDouble: { $ifNull: ["$amount", 0] } } },
+              // as typed (the first one seen), for showing
+              shown: { $first: Object.fromEntries(UTM_KEYS.map((k) => [k, { $ifNull: [`$utm.${k}`, ""] }])) },
+              started: { $sum: 1 },
+              count: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+              amount: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, { $toDouble: { $ifNull: ["$amount", 0] } }, 0] } },
+              firstAt: { $min: "$createdAt" },
               lastAt: { $max: "$createdAt" },
+              pages: { $push: "$sourcePage" },
             },
           },
         ]),
@@ -44,7 +80,7 @@ const utmLinkController = {
 
       const byKey = new Map(stats.map((s) => [keyOf(s._id), s]));
       const shortByCode = new Map(shorts.map((s) => [s.code, s]));
-      const shortByPath = new Map(shorts.map((s) => [s.path, s]));
+      const shortByPath = new Map(shorts.filter((s) => !s.admin || s.admin === scope).map((s) => [s.path, s]));
 
       const row = (l, origin) => {
         const short = (l.shortCode && shortByCode.get(l.shortCode)) || shortByPath.get(l.path) || null;
@@ -59,20 +95,47 @@ const utmLinkController = {
           clicks: short ? short.clicks || 0 : null,
           createdAt: l.createdAt,
           createdByName: l.createdByName || "",
+          started: s ? s.started : 0,
           donations: s ? s.count : 0,
           amount: s ? Math.round(s.amount) : 0,
           lastDonationAt: s ? s.lastAt : null,
         };
       };
 
-      const items = saved.map((l) => row(l, "saved"));
+      const items = saved.filter((l) => inScope(l, l.page)).map((l) => row(l, "saved"));
       // Short links made before this list existed: shown too, read from their destination.
-      const savedPaths = new Set(saved.map((l) => l.path));
+      const savedPaths = new Set(saved.filter((l) => inScope(l, l.page)).map((l) => l.path));
       for (const s of shorts) {
         if (savedPaths.has(s.path)) continue;
         let parsed;
         try { parsed = parsePath(s.path); } catch { continue; }
+        if (!inScope(s, parsed.page)) continue;
         items.push(row({ _id: s._id, path: s.path, shortCode: s.code, createdAt: s.createdAt, ...parsed }, "short-link"));
+      }
+      // UTMs found only on donations (made outside the builder: Meta Ads, WhatsApp tools, other teams' links).
+      // Values the website fills in by itself when a visitor came without a UTM link (direct, search, other
+      // websites) are not links, so they are left out.
+      const listed = new Set(items.map((i) => keyOf(i)));
+      for (const st of stats) {
+        const k = keyOf(st._id);
+        if (listed.has(k) || isAutoAttribution(st._id)) continue;
+        listed.add(k);
+        const page = mostCommonPage(st.pages);
+        items.push({
+          _id: `seen:${k}`,
+          origin: "seen",
+          path: "",
+          page,
+          ...Object.fromEntries(UTM_KEYS.map((key) => [key, String(st.shown[key] || "")])),
+          shortCode: "",
+          clicks: null,
+          createdAt: st.firstAt,
+          createdByName: "",
+          started: st.started,
+          donations: st.count,
+          amount: Math.round(st.amount),
+          lastDonationAt: st.lastAt,
+        });
       }
       items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       return res.json({ items });
@@ -98,11 +161,12 @@ const utmLinkController = {
         createdByName = (u && u.name) || "";
       }
 
+      const admin = b.admin === "donations-page" ? "donations-page" : "site";
       const link = await utmLinkModel.findOneAndUpdate(
-        { path },
+        { path, admin },
         {
           $set: { ...parsed, ...(shortCode ? { shortCode } : {}) },
-          $setOnInsert: { path, createdBy: userId || undefined, createdByName },
+          $setOnInsert: { path, admin, createdBy: userId || undefined, createdByName },
         },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );

@@ -11,6 +11,9 @@ const shortLinkSchema = new mongoose.Schema(
     label: { type: String, trim: true, default: "", maxlength: 120 },
     clicks: { type: Number, default: 0 },
     lastClickAt: { type: Date },
+    // Which admin made it, so the two never mix: "site" = /admin/donations, "donations-page" = /donations/admin.
+    // Older records have none and are placed by their page (see utmLink.controller.js).
+    admin: { type: String, enum: ["site", "donations-page"] },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "user" },
   },
   { timestamps: true, versionKey: false, collection: "short_links" }

@@ -92,6 +92,7 @@ const shortLinkController = {
         code,
         path,
         label: String(b.label || "").trim().slice(0, 120),
+        admin: b.admin === "donations-page" ? "donations-page" : "site",
         createdBy: req.user && (req.user.userId || req.user._id),
       });
       return res.status(201).json({ link });
