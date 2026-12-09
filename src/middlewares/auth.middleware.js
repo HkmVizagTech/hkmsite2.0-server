@@ -49,7 +49,7 @@ const donationsAdminMiddleware = (req, res, next) => {
 // controller: a blogs_admin's delete call creates a pending deletion
 // request instead of deleting) and cannot reach any other admin area.
 const blogsAdminMiddleware = (req, res, next) => {
-	if (req.user.role !== "admin" && req.user.role !== "blogs_admin") {
+	if (req.user.role !== "admin" && req.user.role !== "blogs_admin" && req.user.role !== "marketing") {
 		return res.status(403).json({ message: "Admin access required" });
 	}
 	next();
@@ -63,6 +63,25 @@ const blogsAdminMiddleware = (req, res, next) => {
 const shopAdminMiddleware = (req, res, next) => {
 	if (req.user.role !== "admin" && req.user.role !== "shop_admin") {
 		return res.status(403).json({ message: "Shop admin access required" });
+	}
+	next();
+};
+
+// Digital marketing: website content (banners, events, important dates,
+// gallery, media library) and the UTM Builder. Never donations, devotees,
+// staff or settings. In the UTM Builder this role sees only social/Meta links
+// and the links it made itself (see utmLink.controller.js).
+const marketingMiddleware = (req, res, next) => {
+	if (req.user.role !== "admin" && req.user.role !== "marketing") {
+		return res.status(403).json({ message: "Admin access required" });
+	}
+	next();
+};
+
+// UTM Builder and short links: full admins, the donations admin and marketing.
+const utmBuilderMiddleware = (req, res, next) => {
+	if (!["admin", "donations_admin", "marketing"].includes(req.user.role)) {
+		return res.status(403).json({ message: "Admin access required" });
 	}
 	next();
 };
@@ -131,4 +150,4 @@ const donorAuthMiddleware = (req, res, next) => {
 	}
 };
 
-module.exports = { authMiddleware, adminMiddleware, donationsAdminMiddleware, blogsAdminMiddleware, shopAdminMiddleware, programsViewMiddleware, preacherModuleMiddleware, donorAuthMiddleware };
+module.exports = { authMiddleware, adminMiddleware, donationsAdminMiddleware, blogsAdminMiddleware, shopAdminMiddleware, marketingMiddleware, utmBuilderMiddleware, programsViewMiddleware, preacherModuleMiddleware, donorAuthMiddleware };

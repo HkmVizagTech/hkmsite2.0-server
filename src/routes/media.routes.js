@@ -1,13 +1,13 @@
 const express = require("express");
 const { mediaController } = require("../controllers/media.controller");
-const { authMiddleware, adminMiddleware } = require("../middlewares/auth.middleware");
+const { authMiddleware, marketingMiddleware } = require("../middlewares/auth.middleware");
 const upload = require("../utils/multer");
 
 const mediaRouter = express.Router();
 
-mediaRouter.get("/", authMiddleware, adminMiddleware, mediaController.list);
-mediaRouter.post("/", authMiddleware, adminMiddleware, upload.any(), mediaController.upload);
-mediaRouter.put("/:id", authMiddleware, adminMiddleware, mediaController.update);
-mediaRouter.delete("/:id", authMiddleware, adminMiddleware, mediaController.delete);
+mediaRouter.get("/", authMiddleware, marketingMiddleware, mediaController.list);
+mediaRouter.post("/", authMiddleware, marketingMiddleware, upload.any(), mediaController.upload);
+mediaRouter.put("/:id", authMiddleware, marketingMiddleware, mediaController.update);
+mediaRouter.delete("/:id", authMiddleware, marketingMiddleware, mediaController.delete);
 
 module.exports = { mediaRouter };

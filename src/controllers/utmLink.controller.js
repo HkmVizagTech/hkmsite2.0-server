@@ -41,6 +41,17 @@ const keyOf = (o) => UTM_KEYS.map((k) => String(o[k] || "").trim().toLowerCase()
 const isAutoAttribution = (u) =>
   !u.campaign && !u.content && !u.term && (u.source === "direct" || ["none", "organic", "referral"].includes(u.medium));
 
+// The "marketing" role sees, with their amounts, only the links it made itself and links from social media
+// (Meta / Facebook / Instagram ads and posts, YouTube...): never the site's other campaigns or overall totals.
+const SOCIAL_SOURCE = /^(meta|facebook|fb|instagram|insta|ig|youtube|yt|linkedin|twitter|threads|pinterest|snapchat)([^a-z]|$)/;
+const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|fb\.me|youtube\.com|linkedin\.com|t\.co|x\.com|threads\.net)$/;
+const isSocial = (u) => {
+  const source = String(u.source || "").trim().toLowerCase();
+  const medium = String(u.medium || "").trim().toLowerCase();
+  return SOCIAL_SOURCE.test(source) || /social/.test(medium) || (medium === "referral" && SOCIAL_HOST.test(source));
+};
+const userIdOf = (req) => String((req.user && (req.user.userId || req.user._id)) || "");
+
 // The page most donations with this UTM were made on, as a path ("donations" -> "/donations").
 const mostCommonPage = (pages) => {
   const n = new Map();
@@ -54,6 +65,9 @@ const utmLinkController = {
   list: async (req, res) => {
     try {
       const scope = req.query.scope === "donations-page" ? "donations-page" : "site";
+      const marketing = req.user && req.user.role === "marketing";
+      const me = userIdOf(req);
+      const mine = (rec) => !!rec.createdBy && String(rec.createdBy) === me;
       // A link belongs to the admin that made it; older ones (made before this was recorded) go by their page.
       const inScope = (rec, page) => (rec.admin ? rec.admin === scope : (scope === "donations-page") === isDonationsPagePath(page));
       const [saved, shorts, stats] = await Promise.all([
@@ -82,7 +96,7 @@ const utmLinkController = {
       const shortByCode = new Map(shorts.map((s) => [s.code, s]));
       const shortByPath = new Map(shorts.filter((s) => !s.admin || s.admin === scope).map((s) => [s.path, s]));
 
-      const row = (l, origin) => {
+      const row = (l, origin, owner) => {
         const short = (l.shortCode && shortByCode.get(l.shortCode)) || shortByPath.get(l.path) || null;
         const s = byKey.get(keyOf(l));
         return {
@@ -95,6 +109,7 @@ const utmLinkController = {
           clicks: short ? short.clicks || 0 : null,
           createdAt: l.createdAt,
           createdByName: l.createdByName || "",
+          canDelete: !marketing || mine(owner || l),
           started: s ? s.started : 0,
           donations: s ? s.count : 0,
           amount: s ? Math.round(s.amount) : 0,
@@ -110,7 +125,7 @@ const utmLinkController = {
         let parsed;
         try { parsed = parsePath(s.path); } catch { continue; }
         if (!inScope(s, parsed.page)) continue;
-        items.push(row({ _id: s._id, path: s.path, shortCode: s.code, createdAt: s.createdAt, ...parsed }, "short-link"));
+        items.push(row({ _id: s._id, path: s.path, shortCode: s.code, createdAt: s.createdAt, ...parsed }, "short-link", s));
       }
       // UTMs found only on donations (made outside the builder: Meta Ads, WhatsApp tools, other teams' links).
       // Values the website fills in by itself when a visitor came without a UTM link (direct, search, other
@@ -118,7 +133,8 @@ const utmLinkController = {
       const listed = new Set(items.map((i) => keyOf(i)));
       for (const st of stats) {
         const k = keyOf(st._id);
-        if (listed.has(k) || isAutoAttribution(st._id)) continue;
+        // Marketing also sees visitors who came from a social site without a UTM link ("facebook.com / referral").
+        if (listed.has(k) || (isAutoAttribution(st._id) && !(marketing && isSocial(st._id)))) continue;
         listed.add(k);
         const page = mostCommonPage(st.pages);
         items.push({
@@ -131,6 +147,7 @@ const utmLinkController = {
           clicks: null,
           createdAt: st.firstAt,
           createdByName: "",
+          canDelete: false,
           started: st.started,
           donations: st.count,
           amount: Math.round(st.amount),
@@ -138,6 +155,13 @@ const utmLinkController = {
         });
       }
       items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      if (marketing) {
+        const own = new Set([
+          ...saved.filter(mine).map((l) => String(l._id)),
+          ...shorts.filter(mine).map((l) => String(l._id)),
+        ]);
+        return res.json({ items: items.filter((i) => own.has(String(i._id)) || isSocial(i)), limited: true });
+      }
       return res.json({ items });
     } catch (err) {
       console.error("utmLink.list error", err);
@@ -181,7 +205,11 @@ const utmLinkController = {
   remove: async (req, res) => {
     try {
       if (!/^[0-9a-f]{24}$/i.test(String(req.params.id))) return res.status(404).json({ message: "Not found" });
-      await utmLinkModel.deleteOne({ _id: req.params.id });
+      const filter = { _id: req.params.id };
+      // Marketing can remove only the links it made.
+      if (req.user && req.user.role === "marketing") filter.createdBy = userIdOf(req);
+      const r = await utmLinkModel.deleteOne(filter);
+      if (!r.deletedCount) return res.status(404).json({ message: "Not found, or not your link" });
       return res.json({ message: "Deleted" });
     } catch (err) {
       console.error("utmLink.remove error", err);

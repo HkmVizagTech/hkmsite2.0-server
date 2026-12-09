@@ -1,6 +1,6 @@
 const express = require("express");
 const { eventController } = require("../controllers/event.controller");
-const { authMiddleware, adminMiddleware } = require("../middlewares/auth.middleware");
+const { authMiddleware, adminMiddleware, marketingMiddleware } = require("../middlewares/auth.middleware");
 const { eventValidationRules } = require("../validators/event.validator");
 const { validationResult } = require("express-validator");
 const upload = require("../utils/multer");
@@ -19,7 +19,7 @@ eventRouter.post("/:id/registrations/:regId/verify-payment", express.json(), ver
 eventRouter.post(
 	"/",
 	authMiddleware,
-	adminMiddleware,
+	marketingMiddleware,
 	upload.array("images", 5),
 	eventValidationRules,
 	(req, res, next) => {
@@ -35,7 +35,7 @@ eventRouter.post(
 eventRouter.put(
 	"/:id",
 	authMiddleware,
-	adminMiddleware,
+	marketingMiddleware,
 	upload.array("images", 5),
 	eventValidationRules,
 	(req, res, next) => {
@@ -47,7 +47,7 @@ eventRouter.put(
 	},
 	eventController.update
 );
-eventRouter.delete("/:id", authMiddleware, adminMiddleware, eventController.delete);
+eventRouter.delete("/:id", authMiddleware, marketingMiddleware, eventController.delete);
 
 eventRouter.get("/:id/registrations", authMiddleware, adminMiddleware, listRegistrations);
 

@@ -343,7 +343,7 @@ const blogController = {
     try {
       const { id } = req.params;
 
-      if (req.user.role === "blogs_admin") {
+      if (req.user.role === "blogs_admin" || req.user.role === "marketing") {
         const blog = await blogModel.findByIdAndUpdate(
           id,
           {

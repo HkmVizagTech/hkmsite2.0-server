@@ -57,9 +57,10 @@ const shortLinkController = {
   },
 
   // ADMIN — GET /short-links
-  list: async (_req, res) => {
+  list: async (req, res) => {
     try {
-      const items = await shortLinkModel.find().sort({ createdAt: -1 }).limit(500).lean();
+      const own = req.user && req.user.role === "marketing" ? { createdBy: req.user.userId || req.user._id } : {};
+      const items = await shortLinkModel.find(own).sort({ createdAt: -1 }).limit(500).lean();
       return res.json({ items });
     } catch (err) {
       console.error("shortLink.list error", err);
@@ -107,7 +108,11 @@ const shortLinkController = {
   remove: async (req, res) => {
     try {
       if (!/^[0-9a-f]{24}$/i.test(String(req.params.id))) return res.status(404).json({ message: "Not found" });
-      await shortLinkModel.deleteOne({ _id: req.params.id });
+      const filter = { _id: req.params.id };
+      // Marketing can remove only the short links it made.
+      if (req.user && req.user.role === "marketing") filter.createdBy = req.user.userId || req.user._id;
+      const r = await shortLinkModel.deleteOne(filter);
+      if (!r.deletedCount) return res.status(404).json({ message: "Not found, or not your link" });
       return res.json({ message: "Deleted" });
     } catch (err) {
       console.error("shortLink.remove error", err);
