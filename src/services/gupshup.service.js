@@ -242,6 +242,29 @@ async function sendGupshupTemplate({ phone, templateId, params, headerImageUrl, 
 }
 
 /**
+ * Tells DRM what wording went out, so the chat there can show it (Gupshup's
+ * own events carry no message text). Fire-and-forget; a no-op unless the DRM
+ * env vars are set. The receipt PDF link is deliberately NOT sent.
+ */
+function reportToDrm({ phone, messageId, kind, label, text }) {
+  const base = process.env.DRM_WA_WEBHOOK_URL;
+  const secret = process.env.DRM_WA_WEBHOOK_SECRET;
+  if (!base || !secret || !messageId) return;
+  const url = base.replace(/\/+$/, "").replace(/\/gupshup$/, "") + "/gupshup-sent";
+  try {
+    require("axios")
+      .post(
+        url,
+        { phone, message_id: messageId, kind, label, text, sent_at: new Date().toISOString() },
+        { headers: { "x-webhook-secret": secret }, timeout: 8000 }
+      )
+      .catch((e) => console.warn("[gupshup] could not report to DRM:", e.message));
+  } catch (e) {
+    console.warn("[gupshup] could not report to DRM:", e.message);
+  }
+}
+
+/**
  * Sends the pending-transaction reminder through Gupshup, with the per-seva
  * link filled into the template's dynamic URL button.
  *
@@ -267,12 +290,20 @@ async function sendPendingWhatsappViaGupshup(phone, donorName, amount, sevaName,
 
   const headerImageUrl = await resolveJpegHeaderUrl(sevaImage);
 
-  return sendGupshupTemplate({
+  const result = await sendGupshupTemplate({
     phone,
     templateId: PENDING_TEMPLATE_ID(),
     params,
     headerImageUrl,
   });
+  reportToDrm({
+    phone,
+    messageId: result.messageId,
+    kind: "pending",
+    label: "Pending-payment reminder",
+    text: `Pending-payment reminder for ${donorName}: Rs ${amount} for ${sevaName} is still waiting.`,
+  });
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +382,7 @@ async function sendReceiptWhatsappViaGupshup({
 }) {
   const link = await uploadReceiptPdf(pdfBytes, donationId);
 
-  return sendGupshupTemplate({
+  const result = await sendGupshupTemplate({
     phone,
     templateId: RECEIPT_TEMPLATE_ID(),
     params: [donorName, amountText, sevaName],
@@ -360,6 +391,14 @@ async function sendReceiptWhatsappViaGupshup({
       document: { link, filename: filename || "Donation_Receipt.pdf" },
     },
   });
+  reportToDrm({
+    phone,
+    messageId: result.messageId,
+    kind: "receipt",
+    label: "Donation receipt",
+    text: `Donation receipt for Rs ${amountText} - ${sevaName}, sent to ${donorName} (PDF: ${filename || "Donation_Receipt.pdf"}).`,
+  });
+  return result;
 }
 
 module.exports = {

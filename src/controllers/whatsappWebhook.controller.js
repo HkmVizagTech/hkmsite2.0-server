@@ -120,6 +120,22 @@ async function applyMessageEvent(eventPayload) {
   return `${type}:${donation._id.toString()}`;
 }
 
+/**
+ * Pass a Gupshup callback on to DRM, so DRM's WhatsApp chat shows this number too: donors' replies, and the ticks
+ * of the receipts and reminders this site sends. Gupshup has ONE callback address (this one), so this is how DRM
+ * hears. Off unless both DRM_WA_WEBHOOK_URL and DRM_WA_WEBHOOK_SECRET are set (the secret is DRM's
+ * WA_CHAT_WEBHOOK_SECRET). Fire-and-forget: it never delays or fails the handling above, and a DRM that is down
+ * only means the chat misses those events (this site's own record is unaffected).
+ */
+function forwardToDrm(body) {
+  const url = process.env.DRM_WA_WEBHOOK_URL;
+  const secret = process.env.DRM_WA_WEBHOOK_SECRET;
+  if (!url || !secret || !body) return;
+  require("axios")
+    .post(url, body, { headers: { "x-webhook-secret": secret }, timeout: 8000 })
+    .catch((err) => console.warn("[Gupshup webhook] could not pass the event on to DRM:", err && err.message ? err.message : err));
+}
+
 const whatsappWebhookController = {
   // POST /webhooks/whatsapp/gupshup/:secret
   gupshup: async (req, res) => {
@@ -141,6 +157,9 @@ const whatsappWebhookController = {
     // Answer FIRST, process after. Gupshup times these out quickly and retries
     // on a slow response, which would double-apply the same event.
     res.status(200).json({ received: true });
+
+    // DRM's WhatsApp chat gets the same event (see forwardToDrm).
+    forwardToDrm(req.body);
 
     try {
       const body = req.body || {};
