@@ -75,7 +75,32 @@ const SEND_BUTTON_PARAM = () => String(process.env.GUPSHUP_PENDING_BUTTON_PARAM 
 
 // Omni Suite replaced Gupshup as the sender. While OMNIO_API_KEY is set every message below goes through Omni's
 // WhatsApp API (the same Meta-approved templates, by name); WA_PROVIDER=gupshup puts the old route back.
-const { omniOn, omniSendTemplate: omniSend2 } = require("./omni.service");
+const { omniOn, omniSendTemplate: omniSend2, omniUpload } = require("./omni.service");
+
+// Meta often cannot pull a header picture from someone else's host ("Media upload error" - the old Gupshup-hosted default
+// banner is one), so the picture goes up to Omni once and is reused. Cached per URL; if the upload itself fails the plain
+// link is used.
+const OMNI_MEDIA_CACHE = new Map();
+async function omniHeaderMedia(url) {
+  if (!url) return undefined;
+  if (OMNI_MEDIA_CACHE.has(url)) return OMNI_MEDIA_CACHE.get(url);
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    let bytes = Buffer.from(await res.arrayBuffer());
+    // Meta takes a header picture most reliably as a modest JPEG (the big default PNG banner was refused as a
+    // "Media upload error"), so every picture is sent as one.
+    try {
+      bytes = await require("sharp")(bytes).rotate().resize({ width: 1600, withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 85, progressive: false }).toBuffer();
+    } catch { /* keep the original bytes */ }
+    const media = await omniUpload(bytes, "header.jpg", "image/jpeg");
+    OMNI_MEDIA_CACHE.set(url, media);
+    return media;
+  } catch (e) {
+    console.warn("[whatsapp] could not upload the header picture to Omni, using its link:", String((e && e.message) || e).slice(0, 120));
+    return { url };
+  }
+}
 const OMNIO_PENDING_TEMPLATE = () => process.env.OMNIO_PENDING_TEMPLATE || "pending.seva.notice";
 const OMNIO_RECEIPT_TEMPLATE = () => process.env.OMNIO_RECEIPT_TEMPLATE || "common.donation.success.reciept";
 const sendOmniTemplate = ({ phone, name, variables, headerMedia, buttons }) => omniSend2({ phone: normalizePhone(phone), name, variables, headerMedia, buttons });
@@ -312,7 +337,8 @@ async function sendPendingWhatsappViaGupshup(phone, donorName, amount, sevaName,
         phone,
         name: OMNIO_PENDING_TEMPLATE(),
         variables: [fields.name, fields.amount, fields.seva, fields.allocation],
-        headerMedia: headerImageUrl ? { url: headerImageUrl } : undefined,
+        // This template needs a picture; with none for the seva, the default banner goes.
+        headerMedia: await omniHeaderMedia(headerImageUrl || FALLBACK_HEADER_IMAGE),
         buttons: SEND_BUTTON_PARAM() ? [{ ref: "Transaction Link", url_suffix: fields.suffix }] : undefined,
       }); // DRM hears about it from Omni's own delivery events
     } catch (e) {
