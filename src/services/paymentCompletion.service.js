@@ -41,8 +41,11 @@ const RECEIPT_TEMPLATE_NAME = process.env.WAPI_RECEIPT_TEMPLATE_NAME || "common_
 // The same three body variables are used either way, in the same order, so a
 // switch changes only the number and the transport.
 // ---------------------------------------------------------------------------
-const DEFAULT_RECEIPT_PROVIDER = () =>
-  String(process.env.RECEIPT_WHATSAPP_PROVIDER || "gupshup").toLowerCase();
+// "omni" is the name for the link-based route below ("gupshup" is its older name and still works).
+const DEFAULT_RECEIPT_PROVIDER = () => {
+  const p = String(process.env.RECEIPT_WHATSAPP_PROVIDER || "gupshup").toLowerCase();
+  return p === "omni" ? "gupshup" : p;
+};
 
 // Source pages whose receipts go out from the Flaxxa number instead of the
 // Gupshup one, so /donations can send from a different business number than
@@ -249,7 +252,8 @@ async function sendDonationWhatsAppReceipt(donation, { force = false } = {}) {
       whatsappReceiptSentAt: new Date(),
       whatsappReceiptError: null,
       whatsappSendStatus: null,
-      whatsappProvider: provider,
+      // What the record says is where it really went: Omni, unless the Gupshup fallback sent it.
+      whatsappProvider: provider === "gupshup" && sendResult && sendResult.omniId ? "omni" : provider,
       whatsappMessageId: messageId,
       whatsappDeliveryStatus: "submitted",
       whatsappDeliveredAt: null,

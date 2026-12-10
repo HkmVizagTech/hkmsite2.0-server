@@ -1254,7 +1254,7 @@ const donationController = {
       // (RECEIPT_WHATSAPP_PROVIDER, default gupshup). This gate used to check
       // WAPI_TOKEN unconditionally, which would refuse every resend on a
       // Gupshup-only setup even though the send would have worked.
-      const provider = String(process.env.RECEIPT_WHATSAPP_PROVIDER || "gupshup").toLowerCase();
+      const provider = String(process.env.RECEIPT_WHATSAPP_PROVIDER || "gupshup").toLowerCase().replace(/^omni$/, "gupshup");
       const configured = provider === "gupshup" ? isGupshupReceiptConfigured() : isWhatsAppConfigured();
       if (!configured) {
         const missing =
