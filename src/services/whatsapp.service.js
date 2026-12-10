@@ -59,7 +59,35 @@ const WAPI_BASE = "https://wapi.flaxxa.com";
 
 const { buildPendingFields } = require("./pendingMessage.util");
 
-const isWhatsAppConfigured = () => Boolean(process.env.WAPI_TOKEN);
+const { omniOn, omniSend, omniSendTemplate, omniUpload, slugOf } = require("./omni.service");
+
+const isWhatsAppConfigured = () => omniOn() || Boolean(process.env.WAPI_TOKEN);
+
+// Every send below goes through Omni while OMNIO_API_KEY is set. If Omni refuses one (a template it does not have yet,
+// an empty wallet, an outage) and the old Flaxxa token is still configured, that message goes by Flaxxa instead.
+function omniFallBack(e, what) {
+  if (!process.env.WAPI_TOKEN) return false;
+  console.warn(`[whatsapp] Omni failed for ${what}, sending by Flaxxa instead: ${String((e && e.message) || e).slice(0, 200)}`);
+  return true;
+}
+
+// Meta components -> Omni: the body parameters are the variables, a header parameter with a link is the media header.
+// Button components are dropped (an authentication template's code goes once, as a variable; a URL button is fixed).
+function componentsToOmni(components) {
+  const variables = [];
+  let headerMedia;
+  for (const c of components || []) {
+    const type = String(c.type || "").toLowerCase();
+    if (type === "body") for (const p of c.parameters || []) variables.push(p.text);
+    if (type === "header") {
+      for (const p of c.parameters || []) {
+        const m = p.image || p.document || p.video;
+        if (m && (m.link || m.id)) headerMedia = m.id ? { id: m.id } : { url: m.link, ...(m.filename ? { filename: m.filename } : {}) };
+      }
+    }
+  }
+  return { variables, headerMedia };
+}
 
 // Normalizes an Indian mobile number to E.164 without "+": strips
 // non-digits, and adds the "91" country code only if it looks like a bare
@@ -181,6 +209,15 @@ async function sendTemplateMessage(phone, templateName, components, language) {
   const normalizedPhone = normalizePhone(phone);
   if (!normalizedPhone) throw new Error("Invalid or missing phone number");
 
+  if (omniOn()) {
+    try {
+      const { variables, headerMedia } = componentsToOmni(components);
+      return await omniSendTemplate({ phone: normalizedPhone, name: templateName, variables, headerMedia });
+    } catch (e) {
+      if (!omniFallBack(e, `template "${templateName}"`)) throw e;
+    }
+  }
+
   const result = await callWapi("/api/v1/sendtemplatemessage", {
     phone: normalizedPhone,
     template_name: templateName,
@@ -198,6 +235,14 @@ async function sendTemplateMessage(phone, templateName, components, language) {
 async function sendTextMessage(phone, message) {
   const normalizedPhone = normalizePhone(phone);
   if (!normalizedPhone) throw new Error("Invalid or missing phone number");
+
+  if (omniOn()) {
+    try {
+      return await omniSend({ to: `+${normalizedPhone}`, type: "text", text: { body: message } }, "a text message");
+    } catch (e) {
+      if (!omniFallBack(e, "a text message")) throw e;
+    }
+  }
 
   const result = await callWapi("/api/v1/sendmessage", { phone: normalizedPhone, message });
   return assertDelivered(result, `text message -> ${normalizedPhone}`);
@@ -217,6 +262,22 @@ async function sendTextMessage(phone, message) {
  * @param {string} [language]
  */
 async function postTemplateWithAttachment(normalizedPhone, templateName, components, file, filename, contentType, language) {
+  if (omniOn()) {
+    try {
+      const chunks = [];
+      // A Buffer, or a stream (the receipt is read from disk as one).
+      if (Buffer.isBuffer(file)) chunks.push(file);
+      else for await (const c of file) chunks.push(Buffer.from(c));
+      const bytes = Buffer.concat(chunks);
+      const media = await omniUpload(bytes, filename, contentType);
+      if (contentType === "application/pdf") media.filename = filename;
+      const { variables } = componentsToOmni(components);
+      return await omniSendTemplate({ phone: normalizedPhone, name: templateName, variables, headerMedia: media });
+    } catch (e) {
+      // The file was consumed above, so a Flaxxa retry needs it again: only a Buffer can be re-sent.
+      if (!Buffer.isBuffer(file) || !omniFallBack(e, `template "${templateName}" with a file`)) throw e;
+    }
+  }
   const token = process.env.WAPI_TOKEN;
   if (!token) throw new Error("WAPI_TOKEN is not set");
 
@@ -343,6 +404,10 @@ const PENDING_TEMPLATE_NAME =
  *        e.g. "Sri Krishna Janmashtami"; shown in brackets after {{3}}
  */
 async function sendPendingWhatsapp(phone, donorName, amount, sevaName, options = {}) {
+  // On Omni the reminder keeps its per-seva "Transaction Link" button (Omni fills dynamic buttons), so it is sent by the
+  // same code that does that.
+  if (omniOn()) return require("./gupshup.service").sendPendingWhatsappViaGupshup(phone, donorName, amount, sevaName, options);
+
   const normalizedPhone = normalizePhone(phone);
   if (!normalizedPhone) throw new Error("Invalid or missing phone number");
 

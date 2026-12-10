@@ -48,7 +48,8 @@ const { sanitizeBannerImage, fetchPageOgImage, absolutize } = require("./pageBan
 const PROVIDER = String(process.env.PENDING_WHATSAPP_PROVIDER || "flaxxa").toLowerCase();
 
 function resolveProvider() {
-  if (PROVIDER === "gupshup") {
+  // On Omni there is one number and the dynamic-button template, so the "gupshup" route (which fills the button) is it.
+  if (PROVIDER === "gupshup" || require("./omni.service").omniOn()) {
     return {
       name: "gupshup",
       configured: isGupshupConfigured(),

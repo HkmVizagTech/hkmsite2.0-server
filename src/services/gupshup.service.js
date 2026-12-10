@@ -75,38 +75,10 @@ const SEND_BUTTON_PARAM = () => String(process.env.GUPSHUP_PENDING_BUTTON_PARAM 
 
 // Omni Suite replaced Gupshup as the sender. While OMNIO_API_KEY is set every message below goes through Omni's
 // WhatsApp API (the same Meta-approved templates, by name); WA_PROVIDER=gupshup puts the old route back.
-const OMNIO_BASE = () => (process.env.OMNIO_BASE_URL || "https://omniosuite.com/api/v1").replace(/\/+$/, "");
-const omniOn = () => Boolean(process.env.OMNIO_API_KEY) && process.env.WA_PROVIDER !== "gupshup";
+const { omniOn, omniSendTemplate: omniSend2 } = require("./omni.service");
 const OMNIO_PENDING_TEMPLATE = () => process.env.OMNIO_PENDING_TEMPLATE || "pending.seva.notice";
 const OMNIO_RECEIPT_TEMPLATE = () => process.env.OMNIO_RECEIPT_TEMPLATE || "common.donation.success.reciept";
-
-/** POST /whatsapp/messages. Returns { messageId, raw } like sendGupshupTemplate, or throws with Omni's own reason. */
-async function sendOmniTemplate({ phone, name, variables, headerMedia, buttons }) {
-  const destination = normalizePhone(phone);
-  if (!destination) throw new Error("Invalid or missing phone number");
-  const template = { name, variables };
-  if (headerMedia) template.header = { media: headerMedia };
-  if (buttons && buttons.length) template.buttons = buttons;
-  const payload = { to: `+${destination}`, type: "template", template };
-  if (process.env.OMNIO_FROM) payload.from = process.env.OMNIO_FROM;
-  const response = await fetch(`${OMNIO_BASE()}/whatsapp/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OMNIO_API_KEY}`, "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(30000),
-  });
-  const data = await response.json().catch(() => null);
-  const d = data && data.data;
-  if (!response.ok || !d || !d.id) {
-    const e = data && data.error;
-    const detail = (e && (e.message || e.code)) || (data && data.message) || `HTTP ${response.status}`;
-    const err = new Error(`Omni rejected the send (HTTP ${response.status}) for template ${name} -> ${destination}: ${detail}`);
-    err.response = data;
-    throw err;
-  }
-  // The WhatsApp id is what Omni's delivery events use, so it is the id kept against the donation.
-  return { messageId: String(d.provider_message_id || d.id), raw: data };
-}
+const sendOmniTemplate = ({ phone, name, variables, headerMedia, buttons }) => omniSend2({ phone: normalizePhone(phone), name, variables, headerMedia, buttons });
 
 const gupshupKeysSet = () => Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME);
 /** If Omni refuses a send (wallet empty, outage ...) and Gupshup is still set up, the message goes by Gupshup instead. */

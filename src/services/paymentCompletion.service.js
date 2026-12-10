@@ -65,6 +65,8 @@ const baseSourcePage = (sourcePage) =>
     .toLowerCase();
 
 const RECEIPT_PROVIDER = (donation) => {
+  // On Omni every receipt goes the same way (one number); the "gupshup" branch below is the one that sends by link.
+  if (require("./omni.service").omniOn()) return "gupshup";
   const page = baseSourcePage(donation && donation.sourcePage);
   if (page && FLAXXA_SOURCE_PAGES.has(page)) return "flaxxa";
   return DEFAULT_RECEIPT_PROVIDER();
