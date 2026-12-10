@@ -73,8 +73,43 @@ const FALLBACK_HEADER_IMAGE =
 // after all — then no trailing param is appended.
 const SEND_BUTTON_PARAM = () => String(process.env.GUPSHUP_PENDING_BUTTON_PARAM || "true") !== "false";
 
+// Omni Suite replaced Gupshup as the sender. While OMNIO_API_KEY is set every message below goes through Omni's
+// WhatsApp API (the same Meta-approved templates, by name); WA_PROVIDER=gupshup puts the old route back.
+const OMNIO_BASE = () => (process.env.OMNIO_BASE_URL || "https://omniosuite.com/api/v1").replace(/\/+$/, "");
+const omniOn = () => Boolean(process.env.OMNIO_API_KEY) && process.env.WA_PROVIDER !== "gupshup";
+const OMNIO_PENDING_TEMPLATE = () => process.env.OMNIO_PENDING_TEMPLATE || "pending.seva.notice";
+const OMNIO_RECEIPT_TEMPLATE = () => process.env.OMNIO_RECEIPT_TEMPLATE || "common.donation.success.reciept";
+
+/** POST /whatsapp/messages. Returns { messageId, raw } like sendGupshupTemplate, or throws with Omni's own reason. */
+async function sendOmniTemplate({ phone, name, variables, headerMedia, buttons }) {
+  const destination = normalizePhone(phone);
+  if (!destination) throw new Error("Invalid or missing phone number");
+  const template = { name, variables };
+  if (headerMedia) template.header = { media: headerMedia };
+  if (buttons && buttons.length) template.buttons = buttons;
+  const payload = { to: `+${destination}`, type: "template", template };
+  if (process.env.OMNIO_FROM) payload.from = process.env.OMNIO_FROM;
+  const response = await fetch(`${OMNIO_BASE()}/whatsapp/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.OMNIO_API_KEY}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await response.json().catch(() => null);
+  const d = data && data.data;
+  if (!response.ok || !d || !d.id) {
+    const e = data && data.error;
+    const detail = (e && (e.message || e.code)) || (data && data.message) || `HTTP ${response.status}`;
+    const err = new Error(`Omni rejected the send (HTTP ${response.status}) for template ${name} -> ${destination}: ${detail}`);
+    err.response = data;
+    throw err;
+  }
+  // The WhatsApp id is what Omni's delivery events use, so it is the id kept against the donation.
+  return { messageId: String(d.provider_message_id || d.id), raw: data };
+}
+
 const isGupshupConfigured = () =>
-  Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME && PENDING_TEMPLATE_ID());
+  omniOn() || Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME && PENDING_TEMPLATE_ID());
 
 // Approved-on-Gupshup donation-receipt template — the replacement for the
 // Flaxxa `common_donation_success_reciept` send, which started failing once
@@ -94,7 +129,7 @@ const RECEIPT_TEMPLATE_ID = () =>
   process.env.GUPSHUP_RECEIPT_TEMPLATE_ID || "1c953ac3-3856-4b9d-b4ab-f52f98ba2564";
 
 const isGupshupReceiptConfigured = () =>
-  Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME && RECEIPT_TEMPLATE_ID());
+  omniOn() || Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME && RECEIPT_TEMPLATE_ID());
 
 // ---------------------------------------------------------------------------
 // Header image: Meta accepts only image/jpeg and image/png from the link, and
@@ -290,6 +325,18 @@ async function sendPendingWhatsappViaGupshup(phone, donorName, amount, sevaName,
 
   const headerImageUrl = await resolveJpegHeaderUrl(sevaImage);
 
+  if (omniOn()) {
+    // Body {{1}}-{{4}}; the transaction link is the URL button's per-send part.
+    const result = await sendOmniTemplate({
+      phone,
+      name: OMNIO_PENDING_TEMPLATE(),
+      variables: [fields.name, fields.amount, fields.seva, fields.allocation],
+      headerMedia: headerImageUrl ? { url: headerImageUrl } : undefined,
+      buttons: SEND_BUTTON_PARAM() ? [{ ref: "Transaction Link", url_suffix: fields.suffix }] : undefined,
+    });
+    return result; // DRM hears about it from Omni's own delivery events
+  }
+
   const result = await sendGupshupTemplate({
     phone,
     templateId: PENDING_TEMPLATE_ID(),
@@ -382,6 +429,15 @@ async function sendReceiptWhatsappViaGupshup({
 }) {
   const link = await uploadReceiptPdf(pdfBytes, donationId);
 
+  if (omniOn()) {
+    return sendOmniTemplate({
+      phone,
+      name: OMNIO_RECEIPT_TEMPLATE(),
+      variables: [donorName, amountText, sevaName],
+      headerMedia: { url: link, filename: filename || "Donation_Receipt.pdf" },
+    });
+  }
+
   const result = await sendGupshupTemplate({
     phone,
     templateId: RECEIPT_TEMPLATE_ID(),
@@ -407,6 +463,8 @@ module.exports = {
   getPendingTemplateId: PENDING_TEMPLATE_ID,
   getReceiptTemplateId: RECEIPT_TEMPLATE_ID,
   sendGupshupTemplate,
+  sendOmniTemplate,
+  omniOn,
   sendPendingWhatsappViaGupshup,
   sendReceiptWhatsappViaGupshup,
   uploadReceiptPdf,
