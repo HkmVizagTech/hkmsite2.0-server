@@ -3,7 +3,7 @@ const { donationController } = require("../controllers/donation.controller");
 const { upiFallbackController } = require("../controllers/upiFallback.controller");
 const { paymentFailuresController } = require("../controllers/paymentFailures.controller");
 const { subscriptionsAdminController } = require("../controllers/subscriptionsAdmin.controller");
-const { authMiddleware, adminMiddleware, preacherModuleMiddleware } = require("../middlewares/auth.middleware");
+const { authMiddleware, adminMiddleware, marketingMiddleware, preacherModuleMiddleware } = require("../middlewares/auth.middleware");
 
 const donationRouter = express.Router();
 
@@ -13,8 +13,9 @@ donationRouter.get("/", authMiddleware, adminMiddleware, donationController.list
 donationRouter.post("/manual", authMiddleware, preacherModuleMiddleware("raise-receipt"), donationController.createManual);
 donationRouter.get("/stats", authMiddleware, adminMiddleware, donationController.stats);
 donationRouter.get("/audit-pending", authMiddleware, adminMiddleware, donationController.auditPending);
-donationRouter.get("/utm-stats", authMiddleware, adminMiddleware, donationController.getUtmStats);
-donationRouter.get("/utm-transactions", authMiddleware, adminMiddleware, donationController.getUtmTransactions);
+// UTM Analytics: full admins, and marketing (social-media UTMs and its own links only).
+donationRouter.get("/utm-stats", authMiddleware, marketingMiddleware, donationController.getUtmStats);
+donationRouter.get("/utm-transactions", authMiddleware, marketingMiddleware, donationController.getUtmTransactions);
 donationRouter.get("/report", authMiddleware, adminMiddleware, donationController.getReport);
 donationRouter.get("/whatsapp-audit", authMiddleware, adminMiddleware, donationController.whatsappAudit);
 donationRouter.get("/needs-manual-receipt", authMiddleware, adminMiddleware, donationController.needsManualReceipt);

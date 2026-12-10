@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const { cleanPan, isValidPan, PAN_MESSAGE } = require('../utils/pan');
 const { groupSevaTotals } = require('../utils/sevaGroup');
+const { marketingDonationMatch } = require('../utils/marketingUtm');
 const { donationModel } = require("../models/donation.model");
 const { createRazorpayInstance } = require("./payment.controller");
 const { IST, istDayStart, istDayEnd } = require("../config/timezone");
@@ -259,6 +260,8 @@ const donationController = {
       const { from, to } = req.query;
       const dateMatch = buildDateRangeMatch(from, to);
       const baseMatch = { ...ADMIN_DONATIONS_SCOPE, status: "completed", ...dateMatch };
+      // Marketing sees only social-media UTMs and its own links, so its totals are those alone.
+      if (req.user.role === "marketing") baseMatch.$and = [await marketingDonationMatch(req.user.userId)];
 
       const stats = await donationModel.aggregate([
         { $match: baseMatch },
@@ -322,13 +325,19 @@ const donationController = {
       if (source) match["utm.source"] = source === "direct" ? { $in: [null, ""] } : source;
       if (medium) match["utm.medium"] = medium === "none" ? { $in: [null, ""] } : medium;
       if (sourcePage) match["sourcePage"] = sourcePage === "unknown" ? { $in: [null, ""] } : sourcePage;
+      const marketing = req.user.role === "marketing";
+      if (marketing) match.$and = [await marketingDonationMatch(req.user.userId)];
 
-      const transactions = await donationModel
+      let transactions = await donationModel
         .find(match)
         .sort({ createdAt: -1 })
         .limit(200)
-        .select("donorName donorEmail donorMobile amount status createdAt sourcePage utm receiptNumber razorpayPaymentId sevaName type")
+        .select(marketing
+          ? "donorName amount status createdAt sourcePage utm sevaName type"
+          : "donorName donorEmail donorMobile amount status createdAt sourcePage utm receiptNumber razorpayPaymentId sevaName type")
         .lean();
+      // Marketing gets no donor contact details, and only the donor's first name.
+      if (marketing) transactions = transactions.map((t) => ({ ...t, donorName: String(t.donorName || "").trim().split(/\s+/)[0] || "" }));
 
       res.status(200).json({ success: true, count: transactions.length, transactions });
     } catch (error) {

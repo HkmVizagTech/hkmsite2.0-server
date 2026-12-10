@@ -3,6 +3,7 @@ const { shortLinkModel } = require("../models/shortLink.model");
 const { donationModel } = require("../models/donation.model");
 const { userModel } = require("../models/user.model");
 const { toSitePath } = require("./shortLink.controller");
+const { isSocial } = require("../utils/marketingUtm");
 
 // Saved UTM links (Admin → Donations → Reports → UTM Builder).
 //   GET    /utm-links       every UTM link, newest first, with its short-link opens and the donations it brought:
@@ -41,15 +42,7 @@ const keyOf = (o) => UTM_KEYS.map((k) => String(o[k] || "").trim().toLowerCase()
 const isAutoAttribution = (u) =>
   !u.campaign && !u.content && !u.term && (u.source === "direct" || ["none", "organic", "referral"].includes(u.medium));
 
-// The "marketing" role sees, with their amounts, only the links it made itself and links from social media
-// (Meta / Facebook / Instagram ads and posts, YouTube...): never the site's other campaigns or overall totals.
-const SOCIAL_SOURCE = /^(meta|facebook|fb|instagram|insta|ig|youtube|yt|linkedin|twitter|threads|pinterest|snapchat)([^a-z]|$)/;
-const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|fb\.me|youtube\.com|linkedin\.com|t\.co|x\.com|threads\.net)$/;
-const isSocial = (u) => {
-  const source = String(u.source || "").trim().toLowerCase();
-  const medium = String(u.medium || "").trim().toLowerCase();
-  return SOCIAL_SOURCE.test(source) || /social/.test(medium) || (medium === "referral" && SOCIAL_HOST.test(source));
-};
+// The "marketing" role sees, with their amounts, only the links it made itself and links from social media.
 const userIdOf = (req) => String((req.user && (req.user.userId || req.user._id)) || "");
 
 // The page most donations with this UTM were made on, as a path ("donations" -> "/donations").
