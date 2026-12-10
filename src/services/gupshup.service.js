@@ -108,6 +108,14 @@ async function sendOmniTemplate({ phone, name, variables, headerMedia, buttons }
   return { messageId: String(d.provider_message_id || d.id), raw: data };
 }
 
+const gupshupKeysSet = () => Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME);
+/** If Omni refuses a send (wallet empty, outage ...) and Gupshup is still set up, the message goes by Gupshup instead. */
+function omniFailedFallBack(e, what) {
+  if (!gupshupKeysSet()) return false;
+  console.warn(`[whatsapp] Omni failed for ${what}, sending by Gupshup instead: ${String(e && e.message).slice(0, 200)}`);
+  return true;
+}
+
 const isGupshupConfigured = () =>
   omniOn() || Boolean(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME && PENDING_TEMPLATE_ID());
 
@@ -327,14 +335,17 @@ async function sendPendingWhatsappViaGupshup(phone, donorName, amount, sevaName,
 
   if (omniOn()) {
     // Body {{1}}-{{4}}; the transaction link is the URL button's per-send part.
-    const result = await sendOmniTemplate({
-      phone,
-      name: OMNIO_PENDING_TEMPLATE(),
-      variables: [fields.name, fields.amount, fields.seva, fields.allocation],
-      headerMedia: headerImageUrl ? { url: headerImageUrl } : undefined,
-      buttons: SEND_BUTTON_PARAM() ? [{ ref: "Transaction Link", url_suffix: fields.suffix }] : undefined,
-    });
-    return result; // DRM hears about it from Omni's own delivery events
+    try {
+      return await sendOmniTemplate({
+        phone,
+        name: OMNIO_PENDING_TEMPLATE(),
+        variables: [fields.name, fields.amount, fields.seva, fields.allocation],
+        headerMedia: headerImageUrl ? { url: headerImageUrl } : undefined,
+        buttons: SEND_BUTTON_PARAM() ? [{ ref: "Transaction Link", url_suffix: fields.suffix }] : undefined,
+      }); // DRM hears about it from Omni's own delivery events
+    } catch (e) {
+      if (!omniFailedFallBack(e, "pending reminder")) throw e;
+    }
   }
 
   const result = await sendGupshupTemplate({
@@ -430,12 +441,16 @@ async function sendReceiptWhatsappViaGupshup({
   const link = await uploadReceiptPdf(pdfBytes, donationId);
 
   if (omniOn()) {
-    return sendOmniTemplate({
-      phone,
-      name: OMNIO_RECEIPT_TEMPLATE(),
-      variables: [donorName, amountText, sevaName],
-      headerMedia: { url: link, filename: filename || "Donation_Receipt.pdf" },
-    });
+    try {
+      return await sendOmniTemplate({
+        phone,
+        name: OMNIO_RECEIPT_TEMPLATE(),
+        variables: [donorName, amountText, sevaName],
+        headerMedia: { url: link, filename: filename || "Donation_Receipt.pdf" },
+      });
+    } catch (e) {
+      if (!omniFailedFallBack(e, "receipt")) throw e;
+    }
   }
 
   const result = await sendGupshupTemplate({
