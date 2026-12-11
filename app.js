@@ -83,6 +83,7 @@ app.use(
         const hostname = new URL(origin).hostname;
         if (hostname.endsWith('.vercel.app')) return callback(null, true);
         if (hostname === 'harekrishnavizag.org' || hostname.endsWith('.harekrishnavizag.org')) return callback(null, true);
+        if (hostname === 'iskconvizag.in' || hostname.endsWith('.iskconvizag.in')) return callback(null, true);
         // Google Translate serves our pages from <domain-with-dots-as-hyphens>.translate.goog; allow it only for our own domains.
         if (hostname.endsWith('.translate.goog')) {
           const original = hostname.slice(0, -'.translate.goog'.length).replace(/--/g, '\u0000').replace(/-/g, '.').replace(/\u0000/g, '-');
