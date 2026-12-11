@@ -640,7 +640,10 @@ const donationController = {
       // Meta CAPI deliberately excluded (see comment above).
       try {
         const { syncDonationToDcc: dccSync } = require("../services/dcc.service");
-        await dccSync(await donationModel.findById(donation._id), utr, { seva: dccSeva });
+        // A payment that came through the gateway (DRM's QR) is filed with DCC under its Razorpay payment id
+        // (pay_...); the UTR stays on the donation. Entries by hand have no gateway id, so they keep the UTR.
+        const dccPaymentId = gatewayPaymentId ? String(gatewayPaymentId).trim() : utr;
+        await dccSync(await donationModel.findById(donation._id), dccPaymentId, { seva: dccSeva });
       } catch (e) {
         console.error("Manual entry DCC sync failed:", e && e.message ? e.message : e);
       }
