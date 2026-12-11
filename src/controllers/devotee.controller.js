@@ -94,6 +94,18 @@ const devoteeController = {
         );
       }
 
+      // Totals for everything the filters match (not just the rows on this page).
+      const summary = allResults.reduce(
+        (t, d) => ({
+          donors: t.donors + 1,
+          amount: t.amount + (d.totalAmount || 0),
+          donations: t.donations + (d.donations || 0),
+          patrons: t.patrons + (d.status === "patron" ? 1 : 0),
+          newDonors: t.newDonors + (d.status === "new" ? 1 : 0),
+        }),
+        { donors: 0, amount: 0, donations: 0, patrons: 0, newDonors: 0 }
+      );
+
       const pageNum = Math.max(1, parseInt(page, 10) || 1);
       const lim = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
       const start = (pageNum - 1) * lim;
@@ -102,6 +114,7 @@ const devoteeController = {
       res.status(200).json({
         devotees,
         devoteeFilters,
+        summary,
         total: allResults.length,
         page: pageNum,
         totalPages: Math.ceil(allResults.length / lim),
