@@ -1,14 +1,22 @@
 const { donationModel } = require("../models/donation.model");
+const { templeDevoteeModel } = require("../models/templeDevotee.model");
+const { resolveEnrolledBy } = require("../services/dcc.service");
 
 const devoteeController = {
   // ADMIN - real devotee list, aggregated from completed donations
-  // (there is no separate "devotee" collection; a devotee IS a donor)
+  // (there is no separate "devotee" collection; a devotee IS a donor).
+  // Each donor also carries the temple devotee whose DCC id was sent as "enrolledBy" with their latest donation
+  // (devoteeId / devoteeCode / devoteeName), so the admin sees whose donor this is.
   list: async (req, res) => {
     try {
-      const { q, status, page = 1, limit = 50 } = req.query;
+      const { q, status, devotee, page = 1, limit = 50 } = req.query;
 
       const pipeline = [
         { $match: { status: "completed" } },
+        // oldest first, so $last below is the donor's latest donation
+        { $sort: { createdAt: 1 } },
+        // The DCC id this donation was (or will be) sent under: what was sent, else the one saved on the donation.
+        { $addFields: { _enr: { $ifNull: ["$dccPayload.enrolledBy", "$dccEnrolledById"] } } },
         {
           $group: {
             _id: { $ifNull: ["$donorEmail", "$donorMobile"] },
@@ -20,6 +28,9 @@ const devoteeController = {
             totalAmount: { $sum: "$amount" },
             firstDonation: { $min: "$date" },
             lastDonation: { $max: "$date" },
+            lastEnr: { $last: "$_enr" },
+            lastPage: { $last: "$sourcePage" },
+            lastPreacher: { $last: "$preacherCode" },
           },
         },
         {
@@ -46,22 +57,43 @@ const devoteeController = {
         { $sort: { totalAmount: -1 } },
       ];
 
-      if (q) {
-        pipeline.push({
-          $match: {
-            $or: [
-              { name: { $regex: q, $options: "i" } },
-              { email: { $regex: q, $options: "i" } },
-              { phone: { $regex: q, $options: "i" } },
-            ],
-          },
-        });
-      }
       if (status && status !== "all") {
         pipeline.push({ $match: { status } });
       }
 
-      const allResults = await donationModel.aggregate(pipeline);
+      const [rows, templeDevotees] = await Promise.all([
+        donationModel.aggregate(pipeline),
+        templeDevoteeModel.find({}).select("name code dccEnrolledById").lean(),
+      ]);
+      const byDccId = new Map(templeDevotees.filter((t) => t.dccEnrolledById != null).map((t) => [Number(t.dccEnrolledById), t]));
+
+      // Whose donor each one is: the temple devotee behind the DCC enrolledBy id of their latest donation.
+      let allResults = rows.map(({ lastEnr, lastPage, lastPreacher, ...d }) => {
+        const id = lastEnr != null && Number.isFinite(Number(lastEnr)) ? Number(lastEnr) : resolveEnrolledBy({ sourcePage: lastPage });
+        const t = byDccId.get(id);
+        return { ...d, devoteeId: id, devoteeCode: (t && t.code) || (lastPreacher ? String(lastPreacher).toUpperCase() : ""), devoteeName: (t && t.name) || "" };
+      });
+
+      // For the "All devotees" filter: each devotee code (or id) with how many donors it covers.
+      const tally = new Map();
+      for (const d of allResults) {
+        const key = d.devoteeCode || `#${d.devoteeId}`;
+        const cur = tally.get(key) || { key, code: d.devoteeCode, id: d.devoteeId, name: d.devoteeName, donors: 0 };
+        cur.donors += 1;
+        tally.set(key, cur);
+      }
+      const devoteeFilters = [...tally.values()].sort((a, b) => b.donors - a.donors);
+
+      if (devotee && devotee !== "all") {
+        allResults = allResults.filter((d) => (d.devoteeCode || `#${d.devoteeId}`) === devotee);
+      }
+      if (q) {
+        const needle = String(q).trim().toLowerCase();
+        allResults = allResults.filter((d) =>
+          [d.name, d.email, d.phone, d.devoteeCode, d.devoteeName].some((v) => String(v || "").toLowerCase().includes(needle))
+        );
+      }
+
       const pageNum = Math.max(1, parseInt(page, 10) || 1);
       const lim = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
       const start = (pageNum - 1) * lim;
@@ -69,6 +101,7 @@ const devoteeController = {
 
       res.status(200).json({
         devotees,
+        devoteeFilters,
         total: allResults.length,
         page: pageNum,
         totalPages: Math.ceil(allResults.length / lim),
