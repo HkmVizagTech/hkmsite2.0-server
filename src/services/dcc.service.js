@@ -318,7 +318,7 @@ const DEFAULT_NAME_BASED_SEVA_MAPPINGS = [
   // ---- Pitru Paksha festival sevas ----
   // /pitru-paksha now sends the SAME `type` code as the standalone seva
   // pages, so these match the regular seva DCC codes (ANGE / GOSE / MNSO-S /
-  // MNSO-B). Scoped to festivalSlug:"pitru-paksha" so no other page's
+  // BSOL). Scoped to festivalSlug:"pitru-paksha" so no other page's
   // donation can cross-match these entries (both conditions must hold).
   {
     festivalSlug: "pitru-paksha",
@@ -354,8 +354,8 @@ const DEFAULT_NAME_BASED_SEVA_MAPPINGS = [
     festivalSlug: "pitru-paksha",
     type: ["BRICK"],
     sevaCategory: 24,
-    sevaSubCategory: 118,
-    sevaSubCategoryCode: "MNSO-B",
+    sevaSubCategory: 128, // "Brick Seva OL" (category 24)
+    sevaSubCategoryCode: "BSOL",
   },
   // ---- Vijayadashami festival sevas ----
   // Real DCC codes from the temple's SevaList2026 sheet (provided
@@ -458,8 +458,8 @@ const DEFAULT_NAME_BASED_SEVA_MAPPINGS = [
   {
     sevaNameIncludes: ["brick"],
     sevaCategory: 24,
-    sevaSubCategory: 118,
-    sevaSubCategoryCode: "MNSO-B",
+    sevaSubCategory: 128, // "Brick Seva OL" (category 24)
+    sevaSubCategoryCode: "BSOL",
   },
   {
     sevaNameIncludes: ["gita daan", "gita dan", "bhagavad gita"],

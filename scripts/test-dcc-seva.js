@@ -24,7 +24,7 @@ check("a code that is not plain text -> null", [cleanDccSeva({ category: 3, subC
 console.log("\n--- what DCC is sent ---");
 const website = { ...base, type: "BRICK", sourcePage: "/brick-seva-campaign", sevaName: "Brick Seva" };
 const beforeGuess = pick(buildDccPayload(website, "pay_1"));
-check("a website brick donation: the old guess, unchanged (24 / 118 / MNSO-B)", beforeGuess, { cat: 24, sub: 118, code: "MNSO-B" });
+check("a website brick donation: Brick Seva OL (24 / 128 / BSOL)", beforeGuess, { cat: 24, sub: 128, code: "BSOL" });
 check("it is exactly what resolveSevaMapping gives", beforeGuess, { cat: resolveSevaMapping(website).sevaCategory, sub: resolveSevaMapping(website).sevaSubCategory, code: resolveSevaMapping(website).sevaSubCategoryCode });
 const drmOld = { ...base, type: "Deepotsava - Annadana Seva", sourcePage: "admin-manual", sevaName: "Deepotsava - Annadana Seva" };
 check("a DRM receipt with no seva values: the old guess (annadana -> ANGE)", pick(buildDccPayload(drmOld, "u1")), { cat: 1, sub: 1, code: "ANGE" });
