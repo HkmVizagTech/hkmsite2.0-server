@@ -12,7 +12,7 @@ const DCC_API_URL = process.env.DCC_API_URL || "https://vhkmsurabhi.com/api/soci
 // receipt or WhatsApp PDF for them). Strip those prefixes down to the
 // last 10 digits before sending.
 const normalizeDccPhone = (raw) => {
-  const digits = String(raw || "").replace(/\D/g, "");
+  const digits = toEnglish(String(raw || "")).replace(/\D/g, ""); // Telugu/Hindi numerals (౯౮౮…) become 9 8 8… first
   if (digits.length <= 10) return digits;
   return digits.slice(-10);
 };
@@ -542,8 +542,8 @@ const buildFullAddress = (prasadamAddress) => {
     toEnglish(prasadamAddress.area),
     toEnglish(prasadamAddress.city),
     toEnglish(prasadamAddress.state),
-    prasadamAddress.pincode,
-    prasadamAddress.country,
+    toEnglish(prasadamAddress.pincode),
+    toEnglish(prasadamAddress.country),
   ]).join(", ");
   return value || null;
 };
@@ -703,9 +703,9 @@ const buildDccPayload = (donation, gatewayPaymentId, sevaOverride = null) => {
       fullAddress: buildFullAddress(donation.prasadamAddress),
       state: toEnglish(donation.prasadamAddress?.state) || null,
       city: toEnglish(donation.prasadamAddress?.city) || null,
-      pinCode: donation.prasadamAddress?.pincode || null,
+      pinCode: toEnglish(donation.prasadamAddress?.pincode) || null,
     },
-    PAN: donation.panNumber || null,
+    PAN: toEnglish(donation.panNumber) || null,
     amount: String(Number(donation.amount)),
     // 5 for a TSC seva (set by DRM with the seva), otherwise the usual 4.
     accountType: [4, 5].includes(Number(donation.dccAccountType))
