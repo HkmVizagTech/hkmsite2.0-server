@@ -1,6 +1,7 @@
 const {
   reconcilePendingDonations,
   closeStalePendingWithoutOrder,
+  reconcileRecurringCharges,
   CLOSE_UNPAID_AFTER_MINUTES,
 } = require("../services/reconciliation.service");
 
@@ -49,7 +50,24 @@ async function runReconciliation() {
   }
 }
 
+// Missed monthly autopay webhooks: hourly sweep of Razorpay's paid invoices.
+let recurringRunning = false;
+async function runRecurringReconciliation() {
+  if (recurringRunning) return;
+  recurringRunning = true;
+  try {
+    const r = await reconcileRecurringCharges({ fix: true });
+    if (r.missing > 0) console.log(`[reconcile-recurring] ${r.missing} missed monthly charge(s) found, ${r.recorded} recorded, ${r.errors} errors`);
+  } catch (err) {
+    console.error("[reconcile-recurring] run failed:", err && err.message ? err.message : err);
+  } finally {
+    recurringRunning = false;
+  }
+}
+
 function startReconciliationJob() {
+  setTimeout(runRecurringReconciliation, 3 * 60 * 1000);
+  setInterval(runRecurringReconciliation, 60 * 60 * 1000);
   // Run once shortly after boot (staggered, so it doesn't compete with
   // startup traffic), then on the regular interval.
   setTimeout(runReconciliation, 60 * 1000);
@@ -57,4 +75,4 @@ function startReconciliationJob() {
   console.log(`[reconcile] Scheduled donation reconciliation job started (every ${INTERVAL_MS / 60000} min).`);
 }
 
-module.exports = { startReconciliationJob, runReconciliation };
+module.exports = { startReconciliationJob, runReconciliation, runRecurringReconciliation };

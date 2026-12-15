@@ -620,7 +620,16 @@ async function completeDonation({ donationId, orderId, paymentId, sendWhatsApp =
 //     (all receipt/DCC/WhatsApp/payment-identifier fields stripped so it
 //     starts clean) and complete that.
 // Idempotent against duplicate webhook delivery via razorpayPaymentId.
-async function handleSubscriptionCharged(payload) {
+// sendWhatsApp=false is for backfilling an old charge: the donor is not
+// messaged. The record is stamped BEFORE the DCC push so the live receipt
+// sweep, which sends the WhatsApp for any completed donation that has a
+// receipt and no whatsappReceiptSentAt, cannot message them either.
+const NO_WHATSAPP_STAMP = () => ({
+  whatsappReceiptSentAt: new Date(),
+  whatsappReceiptError: "Not sent: late-recorded recurring charge, donor not messaged by decision",
+});
+
+async function handleSubscriptionCharged(payload, { sendWhatsApp = true } = {}) {
   const payment = payload && payload.payment && payload.payment.entity;
   const subscription = payload && payload.subscription && payload.subscription.entity;
   const subId = (subscription && subscription.id) || (payment && payment.subscription_id);
@@ -649,11 +658,15 @@ async function handleSubscriptionCharged(payload) {
     // First charge — complete the record created at signup rather than
     // creating a duplicate.
     targetDonationId = original._id;
+    if (!sendWhatsApp) await donationModel.findByIdAndUpdate(original._id, NO_WHATSAPP_STAMP());
   } else {
     // A later monthly charge — clone the original into a fresh record.
     const src = original.toObject();
     [
       "_id", "__v", "createdAt", "updatedAt", "date",
+      // Each month is a new donation with its own number (assigned on save);
+      // copying the original's collides with the unique serial index.
+      "serialNo", "serialSeries",
       "razorpayOrderId", "razorpayPaymentId", "transactionId",
       "receiptNumber", "receiptGeneratedAt",
       "lastPaymentDate",
@@ -675,15 +688,22 @@ async function handleSubscriptionCharged(payload) {
         status: "pending",
         razorpayPaymentId: payment.id,
         transactionId: payment.id,
+        ...(sendWhatsApp ? {} : NO_WHATSAPP_STAMP()),
       });
     } catch (err) {
-      if (err && err.code === 11000) return { ok: true, skipped: true, reason: "already_recorded" };
+      // Only a repeat of the same payment is "already recorded"; any other
+      // duplicate-key clash is a real failure and must not be hidden.
+      if (err && err.code === 11000) {
+        if (await donationModel.exists({ razorpayPaymentId: payment.id })) return { ok: true, skipped: true, reason: "already_recorded" };
+        console.error("subscription.charged: could not record", payment.id, "-", err.message);
+        return { ok: false, reason: "duplicate_key: " + (err.message || "").slice(0, 160) };
+      }
       throw err;
     }
     targetDonationId = clone._id;
   }
 
-  await completeDonation({ donationId: targetDonationId, paymentId: payment.id });
+  await completeDonation({ donationId: targetDonationId, paymentId: payment.id, sendWhatsApp });
   await donationModel.findByIdAndUpdate(original._id, { lastPaymentDate: new Date() });
 
   return { ok: true, donationId: targetDonationId.toString() };

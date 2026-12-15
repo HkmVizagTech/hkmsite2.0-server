@@ -1,6 +1,6 @@
 const { donationModel } = require("../models/donation.model");
 const { createRazorpayInstance } = require("../controllers/payment.controller");
-const { completeDonation } = require("./paymentCompletion.service");
+const { completeDonation, handleSubscriptionCharged } = require("./paymentCompletion.service");
 const { AUTO_SINCE } = require("./dccSweep.service");
 
 // Donations from before the site pushed to DCC (2 Jul 2026) that turn out to
@@ -308,4 +308,53 @@ async function reconcilePendingDonations({ limit = 100, skip = 0, fix = false, s
   return { summary, results };
 }
 
-module.exports = { reconcilePendingDonations, closeStalePendingWithoutOrder, CLOSE_UNPAID_AFTER_MINUTES };
+// Monthly autopay charges (month 2 onwards) have no pending record to check:
+// Razorpay debits the donor in the background and the subscription.charged
+// webhook is the only thing that creates the donation. If that webhook is
+// ever missed, nothing else notices. This asks Razorpay for every paid
+// invoice of every subscription we hold and runs the normal charge handler
+// (record -> DCC push with the payment id -> receipt -> WhatsApp) for any
+// payment id we do not have. Idempotent: payments already recorded are skipped.
+// A charge older than RECURRING_WA_MAX_AGE_DAYS still goes to DCC but the
+// donor is not sent a WhatsApp so long after paying.
+const RECURRING_WA_MAX_AGE_DAYS = Number(process.env.RECURRING_WA_MAX_AGE_DAYS || 3);
+
+async function reconcileRecurringCharges({ fix = false, whatsapp = null } = {}) {
+  const summary = { subscriptions: 0, missing: 0, recorded: 0, errors: 0, items: [] };
+  const subs = await donationModel.aggregate([
+    { $match: { subscriptionId: { $exists: true, $nin: [null, ""] } } },
+    { $group: { _id: "$subscriptionId", acct: { $first: "$paymentAccount" } } },
+  ]);
+  for (const s of subs) {
+    summary.subscriptions++;
+    try {
+      const created = createRazorpayInstance(s.acct || "default");
+      if (!created) { summary.errors++; continue; }
+      const res = await created.instance.invoices.all({ subscription_id: s._id, count: 100 });
+      for (const inv of (res && res.items) || []) {
+        if (inv.status !== "paid" || !inv.payment_id) continue;
+        if (await donationModel.exists({ razorpayPaymentId: inv.payment_id })) continue;
+        const paidAt = new Date((inv.paid_at || inv.created_at) * 1000);
+        const item = { subscriptionId: s._id, paymentId: inv.payment_id, amount: inv.amount_paid / 100, paidAt };
+        summary.missing++;
+        summary.items.push(item);
+        if (!fix) continue;
+        const ageDays = (Date.now() - paidAt.getTime()) / 86400000;
+        const r = await handleSubscriptionCharged(
+          { payment: { entity: { id: inv.payment_id, amount: inv.amount_paid, subscription_id: s._id } }, subscription: { entity: { id: s._id } } },
+          { sendWhatsApp: whatsapp === null ? ageDays <= RECURRING_WA_MAX_AGE_DAYS : whatsapp }
+        );
+        item.result = r;
+        if (r && r.ok && !r.skipped) summary.recorded++;
+        else if (!(r && r.skipped)) summary.errors++;
+      }
+    } catch (err) {
+      summary.errors++;
+      console.warn("[reconcile-recurring]", s._id, err && err.message ? err.message : err);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return summary;
+}
+
+module.exports = { reconcileRecurringCharges, reconcilePendingDonations, closeStalePendingWithoutOrder, CLOSE_UNPAID_AFTER_MINUTES };
