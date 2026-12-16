@@ -167,7 +167,7 @@ const utmLinkController = {
     try {
       const b = req.body || {};
       const path = toSitePath(b.url);
-      if (!path) return res.status(400).json({ message: "The link must be a page on harekrishnavizag.org." });
+      if (!path) return res.status(400).json({ message: "The link must be a page on harekrishnavizag.org or iskconvizag.in." });
       const parsed = parsePath(path);
       if (!parsed.source || !parsed.campaign) return res.status(400).json({ message: "A UTM link needs a source and a campaign." });
 

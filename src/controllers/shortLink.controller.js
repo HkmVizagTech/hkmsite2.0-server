@@ -9,7 +9,7 @@ const { shortLinkModel } = require("../models/shortLink.model");
 // link can never be used as an open redirect.
 
 const SITE_HOSTS = new Set(
-  ["harekrishnavizag.org", "www.harekrishnavizag.org", ...String(process.env.SHORT_LINK_EXTRA_HOSTS || "").split(",")]
+  ["harekrishnavizag.org", "www.harekrishnavizag.org", "iskconvizag.in", "www.iskconvizag.in", ...String(process.env.SHORT_LINK_EXTRA_HOSTS || "").split(",")]
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean)
 );
@@ -73,7 +73,7 @@ const shortLinkController = {
     try {
       const b = req.body || {};
       const path = toSitePath(b.url);
-      if (!path) return res.status(400).json({ message: "The link must be a page on harekrishnavizag.org." });
+      if (!path) return res.status(400).json({ message: "The link must be a page on harekrishnavizag.org or iskconvizag.in." });
 
       let code = String(b.code || "").trim().toLowerCase();
       if (code) {
