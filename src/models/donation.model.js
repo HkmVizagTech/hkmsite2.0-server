@@ -62,6 +62,18 @@ const donationSchema = new mongoose.Schema({
     content: { type: String, default: "" },
     term: { type: String, default: "" },
   },
+  // The campaign this donation is credited to in the UTM reports, when it was paid through a
+  // caller's link after the donor's first try came from a campaign (see utmCredit.service.js).
+  // `utm` above is never changed: DRM reads it to credit the caller.
+  utmCredit: {
+    source: { type: String, default: "" },
+    medium: { type: String, default: "" },
+    campaign: { type: String, default: "" },
+    content: { type: String, default: "" },
+    term: { type: String, default: "" },
+    fromDonationId: { type: mongoose.Schema.Types.ObjectId },
+    at: { type: Date },
+  },
   panNumber: { type: String },
   certificate: { type: Boolean, default: false },
   sevakName: { type: String },

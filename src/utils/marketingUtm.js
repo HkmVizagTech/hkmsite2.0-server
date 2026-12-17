@@ -38,14 +38,15 @@ async function marketingDonationMatch(userId) {
       add({ source: q.get("utm_source"), medium: q.get("utm_medium"), campaign: q.get("utm_campaign") });
     } catch {}
   }
-  return {
-    $or: [
+  const clauses = [
       { "utm.source": new RegExp(`^\\s*(${SOCIAL_NAMES})([^a-z]|$)`, "i") },
       { "utm.medium": /social/i },
       { "utm.medium": /^\s*referral\s*$/i, "utm.source": /(^|\.)(facebook\.com|instagram\.com|fb\.me|youtube\.com|linkedin\.com|t\.co|x\.com|threads\.net)\s*$/i },
       ...[...own.values()].map((o) => ({ "utm.source": exactly(o.source), "utm.medium": exactly(o.medium), "utm.campaign": exactly(o.campaign) })),
-    ],
-  };
+  ];
+  // A donation credited to a campaign (utmCredit) is matched on that campaign too.
+  const credited = clauses.map((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k.replace(/^utm\./, "utmCredit."), v])));
+  return { $or: [...clauses, ...credited] };
 }
 
 module.exports = { isSocial, marketingDonationMatch };

@@ -69,13 +69,21 @@ const utmLinkController = {
         shortLinkModel.find().lean(),
         // Every UTM on a donation, any status: started (all attempts) and completed (count, amount).
         donationModel.aggregate([
-          { $match: { ...DONATION_SCOPES[scope], "utm.source": { $nin: [null, ""] } } },
+          // A donation paid through a caller's link after a campaign link failed counts for the campaign
+          // (utmCredit), not for the caller's link; its own attempt is not a new "start" for the campaign.
+          {
+            $addFields: {
+              credited: { $gt: [{ $strLenCP: { $ifNull: ["$utmCredit.source", ""] } }, 0] },
+            },
+          },
+          { $addFields: { eu: { $cond: ["$credited", "$utmCredit", "$utm"] } } },
+          { $match: { ...DONATION_SCOPES[scope], "eu.source": { $nin: [null, ""] } } },
           {
             $group: {
-              _id: Object.fromEntries(UTM_KEYS.map((k) => [k, { $toLower: { $trim: { input: { $ifNull: [`$utm.${k}`, ""] } } } }])),
+              _id: Object.fromEntries(UTM_KEYS.map((k) => [k, { $toLower: { $trim: { input: { $ifNull: [`$eu.${k}`, ""] } } } }])),
               // as typed (the first one seen), for showing
-              shown: { $first: Object.fromEntries(UTM_KEYS.map((k) => [k, { $ifNull: [`$utm.${k}`, ""] }])) },
-              started: { $sum: 1 },
+              shown: { $first: Object.fromEntries(UTM_KEYS.map((k) => [k, { $ifNull: [`$eu.${k}`, ""] }])) },
+              started: { $sum: { $cond: ["$credited", 0, 1] } },
               count: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
               amount: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, { $toDouble: { $ifNull: ["$amount", 0] } }, 0] } },
               firstAt: { $min: "$createdAt" },

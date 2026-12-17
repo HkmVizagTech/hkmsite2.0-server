@@ -427,6 +427,9 @@ async function markDonationCompleted({ donationId, orderId, paymentId }) {
 
   if (!donation) return null;
 
+  // Paid through a caller's link after a campaign link failed: the campaign gets the credit.
+  await require("./utmCredit.service").creditEarlierUtm(donation);
+
   if (paymentId && (!donation.razorpayPaymentId || !donation.transactionId)) {
     donation = await donationModel.findByIdAndUpdate(
       donation._id,

@@ -28,6 +28,20 @@ const DONATIONS_PAGE_FILTER = {
 
 const SUCCESS_STATUSES = ["completed"];
 
+// UTM reports read a donation's credited campaign (utmCredit) ahead of its own utm: a donation paid through a
+// caller's link after a campaign link failed counts for the campaign. `field` is campaign | source | medium.
+const utmFieldMatch = (field, value, emptyWord) => {
+  const empty = value === emptyWord;
+  const credited = { [`utmCredit.${field}`]: value };
+  return empty
+    ? { $and: [{ "utmCredit.source": { $in: [null, ""] } }, { [`utm.${field}`]: { $in: [null, ""] } }] }
+    : { $or: [credited, { $and: [{ "utmCredit.source": { $in: [null, ""] } }, { [`utm.${field}`]: value }] }] };
+};
+const effUtm = (field) => ({
+  $cond: [{ $gt: [{ $strLenCP: { $ifNull: ["$utmCredit.source", ""] } }, 0] }, { $ifNull: [`$utmCredit.${field}`, ""] }, { $ifNull: [`$utm.${field}`, ""] }],
+});
+
+
 // Builds a { createdAt: {...} } match clause from optional YYYY-MM-DD
 // startDate/endDate query params, interpreted as IST calendar days.
 // endDate is inclusive through 23:59:59.999 IST.
@@ -241,9 +255,13 @@ const donationAdminController = {
       // Same IST calendar-day semantics as every other range filter here.
       Object.assign(query, buildDateRangeMatch(startDate, endDate));
 
-      if (campaign) query["utm.campaign"] = campaign === "direct" ? { $in: [null, ""] } : campaign;
-      if (source) query["utm.source"] = source === "direct" ? { $in: [null, ""] } : source;
-      if (medium) query["utm.medium"] = medium === "none" ? { $in: [null, ""] } : medium;
+      {
+        const utmAnd = [];
+        if (campaign) utmAnd.push(utmFieldMatch("campaign", campaign, "direct"));
+        if (source) utmAnd.push(utmFieldMatch("source", source, "direct"));
+        if (medium) utmAnd.push(utmFieldMatch("medium", medium, "none"));
+        if (utmAnd.length) query.$and = [...(query.$and || []), ...utmAnd];
+      }
 
       const pageNum = Math.max(1, parseInt(page, 10) || 1);
       const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
@@ -402,9 +420,9 @@ const donationAdminController = {
         {
           $group: {
             _id: {
-              campaign: { $ifNull: ["$utm.campaign", ""] },
-              source: { $ifNull: ["$utm.source", ""] },
-              medium: { $ifNull: ["$utm.medium", ""] },
+              campaign: effUtm("campaign"),
+              source: effUtm("source"),
+              medium: effUtm("medium"),
             },
             totalAmount: { $sum: "$amount" },
             count: { $sum: 1 },
@@ -436,15 +454,17 @@ const donationAdminController = {
     try {
       const { campaign, source, medium, startDate, endDate } = req.query;
       const match = { ...DONATIONS_PAGE_FILTER, status: { $in: SUCCESS_STATUSES }, ...buildDateRangeMatch(startDate, endDate) };
-      if (campaign) match["utm.campaign"] = campaign === "direct" ? { $in: [null, ""] } : campaign;
-      if (source) match["utm.source"] = source === "direct" ? { $in: [null, ""] } : source;
-      if (medium) match["utm.medium"] = medium === "none" ? { $in: [null, ""] } : medium;
+      const utmAnd = [];
+      if (campaign) utmAnd.push(utmFieldMatch("campaign", campaign, "direct"));
+      if (source) utmAnd.push(utmFieldMatch("source", source, "direct"));
+      if (medium) utmAnd.push(utmFieldMatch("medium", medium, "none"));
+      if (utmAnd.length) match.$and = utmAnd;
 
       const transactions = await donationModel
         .find(match)
         .sort({ createdAt: -1 })
         .limit(200)
-        .select("donorName donorEmail donorMobile amount status createdAt utm receiptNumber razorpayPaymentId")
+        .select("donorName donorEmail donorMobile amount status createdAt utm utmCredit receiptNumber razorpayPaymentId")
         .lean();
 
       res.status(200).json({ success: true, count: transactions.length, transactions });
