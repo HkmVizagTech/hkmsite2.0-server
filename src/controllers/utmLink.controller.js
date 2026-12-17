@@ -94,6 +94,11 @@ const utmLinkController = {
         ]),
       ]);
 
+      // Short links made before links were saved here only carry the maker's id: look the names up.
+      const shortMakerIds = [...new Set(shorts.filter((s) => s.createdBy).map((s) => String(s.createdBy)))];
+      const makers = shortMakerIds.length ? await userModel.find({ _id: { $in: shortMakerIds } }).select("name").lean() : [];
+      const makerName = new Map(makers.map((u) => [String(u._id), u.name || ""]));
+
       const byKey = new Map(stats.map((s) => [keyOf(s._id), s]));
       const shortByCode = new Map(shorts.map((s) => [s.code, s]));
       const shortByPath = new Map(shorts.filter((s) => !s.admin || s.admin === scope).map((s) => [s.path, s]));
@@ -127,7 +132,7 @@ const utmLinkController = {
         let parsed;
         try { parsed = parsePath(s.path); } catch { continue; }
         if (!inScope(s, parsed.page)) continue;
-        items.push(row({ _id: s._id, path: s.path, shortCode: s.code, createdAt: s.createdAt, ...parsed }, "short-link", s));
+        items.push(row({ _id: s._id, path: s.path, shortCode: s.code, createdAt: s.createdAt, createdByName: makerName.get(String(s.createdBy)) || "", ...parsed }, "short-link", s));
       }
       // UTMs found only on donations (made outside the builder: Meta Ads, WhatsApp tools, other teams' links).
       // Values the website fills in by itself when a visitor came without a UTM link (direct, search, other
