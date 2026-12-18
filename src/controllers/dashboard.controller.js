@@ -11,7 +11,13 @@ const { IST } = require("../config/timezone");
 // leading slash) is the reliable signal for it; every other donation flow
 // (seva pages, sqft campaign, janmashtami) uses a real path or a distinct
 // value, confirmed by sampling real records.
-const EXCLUDE_DONATIONS_PAGE = { sourcePage: { $ne: "donations" } };
+// Matches "donations" and "donations/<anything>" (e.g. donations/janmashtami2) -- same rule as donation.controller.js.
+// Preacher-credited donations belong to the Preachers module, so they are excluded too, which keeps this dashboard
+// in step with /admin/donations.
+const EXCLUDE_DONATIONS_PAGE = {
+  sourcePage: { $not: /^donations(\/|$)/ },
+  dccEnrolledById: { $in: [null, 36] },
+};
 
 const timeAgo = (date) => {
   const diffMs = Date.now() - new Date(date).getTime();
@@ -38,6 +44,7 @@ const dashboardController = {
       const [
         donationAgg,
         lastMonthDonationAgg,
+        thisMonthDonationAgg,
         eventsThisMonth,
         galleryCount,
         galleryLastMonthCount,
@@ -51,6 +58,10 @@ const dashboardController = {
         ]),
         donationModel.aggregate([
           { $match: { status: "completed", date: { $gte: startOfLastMonth, $lt: startOfMonth }, ...EXCLUDE_DONATIONS_PAGE } },
+          { $group: { _id: null, total: { $sum: "$amount" } } },
+        ]),
+        donationModel.aggregate([
+          { $match: { status: "completed", date: { $gte: startOfMonth }, ...EXCLUDE_DONATIONS_PAGE } },
           { $group: { _id: null, total: { $sum: "$amount" } } },
         ]),
         eventModel.countDocuments({ date: { $gte: startOfMonth } }),
@@ -71,8 +82,9 @@ const dashboardController = {
 
       const totalDonations = donationAgg[0]?.total || 0;
       const lastMonthDonations = lastMonthDonationAgg[0]?.total || 0;
+      const thisMonthDonations = thisMonthDonationAgg[0]?.total || 0;
       const donationChangePct = lastMonthDonations > 0
-        ? Math.round(((totalDonations - lastMonthDonations) / lastMonthDonations) * 100)
+        ? Math.round(((thisMonthDonations - lastMonthDonations) / lastMonthDonations) * 100)
         : null;
 
       const galleryNewThisMonth = galleryCount - galleryLastMonthCount;
