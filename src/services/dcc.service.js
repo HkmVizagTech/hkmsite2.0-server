@@ -462,6 +462,15 @@ const DEFAULT_NAME_BASED_SEVA_MAPPINGS = [
     sevaSubCategoryCode: "BSOL",
   },
   {
+    // Vaikuntha Ekadashi page: its donation type is "Vaikuntha Ekadashi" (not "BD"), so the Gita Daan rule below never
+    // matched and these fell through to the generic default. Same Book Distribution code as /gita-daan.
+    sevaNameIncludes: ["gita daan", "gita dan", "bhagavad gita"],
+    festivalSlug: "vaikuntha-ekadashi",
+    sevaCategory: 4,
+    sevaSubCategory: 15,
+    sevaSubCategoryCode: "BD",
+  },
+  {
     sevaNameIncludes: ["gita daan", "gita dan", "bhagavad gita"],
     type: ["BD"],
     sevaCategory: 4,
