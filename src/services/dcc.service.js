@@ -471,6 +471,22 @@ const DEFAULT_NAME_BASED_SEVA_MAPPINGS = [
     sevaSubCategoryCode: "BD",
   },
   {
+    // /special-occasion lets the donor pick any seva but sends no type, so the type-gated Gita Daan and Vastra
+    // rules never matched and these two fell to the generic default. Same codes as their own pages.
+    sevaNameIncludes: ["gita daan", "gita dan", "bhagavad gita"],
+    sourcePage: "/special-occasion",
+    sevaCategory: 4,
+    sevaSubCategory: 15,
+    sevaSubCategoryCode: "BD",
+  },
+  {
+    sevaNameIncludes: ["vastra", "alankara"],
+    sourcePage: "/special-occasion",
+    sevaCategory: 2,
+    sevaSubCategory: 3,
+    sevaSubCategoryCode: "GDGD",
+  },
+  {
     sevaNameIncludes: ["gita daan", "gita dan", "bhagavad gita"],
     type: ["BD"],
     sevaCategory: 4,
