@@ -489,7 +489,7 @@ const donationAdminController = {
       const transactions = await donationModel.find(query).sort({ createdAt: -1 }).lean();
 
       const headers = [
-        "Transaction ID", "Donor Name", "Email", "Mobile", "Date", "Amount", "Status",
+        "S.No", "Transaction ID", "Donor Name", "Email", "Mobile", "Date", "Amount", "Status",
         "Seva", "Occasion / Note", "80G Certificate", "PAN Number",
         "Mahaprasadam Requested", "Prasadam Address", "Pin Code",
         "Receipt Number", "DCC Sync Status", "WhatsApp Receipt Sent", "WhatsApp Error",
@@ -510,6 +510,7 @@ const donationAdminController = {
       };
 
       const rows = transactions.map((txn) => [
+        txn.serialNo ?? "",
         txn.razorpayPaymentId || `TXN${txn._id.toString().slice(-6).toUpperCase()}`,
         txn.donorName || "",
         txn.donorEmail || "",
