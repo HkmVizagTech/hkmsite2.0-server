@@ -426,6 +426,7 @@ async function uploadReceiptPdf(pdfBytes, donationId) {
  * @param {Uint8Array|Buffer} input.pdfBytes - the generated receipt
  * @param {string} input.filename   - filename the donor sees in WhatsApp
  * @param {string} input.donationId - used to derive the R2 object key
+ * @param {boolean} [input.gupshupOnly] - skip Omni and send straight from the Gupshup number
  */
 async function sendReceiptWhatsappViaGupshup({
   phone,
@@ -435,10 +436,12 @@ async function sendReceiptWhatsappViaGupshup({
   pdfBytes,
   filename,
   donationId,
+  gupshupOnly = false,
 }) {
   const link = await uploadReceiptPdf(pdfBytes, donationId);
 
-  if (omniOn()) {
+  // gupshupOnly: the fallback after Omni's number failed - going back to Omni would fail the same way.
+  if (omniOn() && !gupshupOnly) {
     try {
       return await sendOmniTemplate({
         phone,

@@ -256,6 +256,35 @@ const handleResendReceipts = async (req, res) => {
   }
 };
 
+// DRM calls this when Omni reports a receipt it had accepted as failed at Meta: send that receipt again from the
+// Gupshup number. Body: { items: [{ messageId, reason }] } (up to 50 a call). Safe to repeat - see
+// fallbackReceiptViaGupshup. Sends one after another with a short pause.
+app.post("/api/internal/receipt-whatsapp-fallback", express.json({ limit: "200kb" }), async (req, res) => {
+  const supplied = req.headers["x-internal-secret"];
+  if (!process.env.INTERNAL_SECRET || supplied !== process.env.INTERNAL_SECRET) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 50) : [];
+  const { fallbackReceiptViaGupshup } = require("./src/services/paymentCompletion.service");
+  const results = [];
+  for (const it of items) {
+    try {
+      const r = await fallbackReceiptViaGupshup(it && it.messageId, it && it.reason);
+      results.push({ messageId: String((it && it.messageId) || ""), ...r });
+    } catch (e) {
+      results.push({ messageId: String((it && it.messageId) || ""), ok: false, error: e && e.message ? e.message : String(e) });
+    }
+    await new Promise((r) => setTimeout(r, Number(process.env.RECEIPT_FALLBACK_DELAY_MS || 800)));
+  }
+  return res.json({
+    success: true,
+    sent: results.filter((r) => r.sent).length,
+    skipped: results.filter((r) => r.skipped).length,
+    failed: results.filter((r) => r.ok === false && !r.skipped).length,
+    results,
+  });
+});
+
 app.get("/api/internal/resend-receipts", handleResendReceipts);
 app.post("/api/internal/resend-receipts", handleResendReceipts);
 

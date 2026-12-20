@@ -278,6 +278,78 @@ async function sendDonationWhatsAppReceipt(donation, { force = false } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// FALLBACK — an Omni receipt that Meta refused after Omni had accepted it.
+//
+// Omni answers "queued" at once and Meta fails the message later (the number's spam / quality limit, a marketing
+// hold ...). This site never hears of that - only DRM, which gets Omni's delivery reports, does - so DRM tells the
+// site by message id and this sends the same receipt again from the Gupshup number.
+//
+// Safe to call twice for the same message: the donation is claimed first (whatsappFallbackAt), so a repeat finds
+// it already claimed and does nothing. A failure of the fallback itself is recorded and NOT retried by itself;
+// the admin Resend button is the way after that.
+//
+// Failures a second number cannot fix (not on WhatsApp, opted out) are not sent again.
+// ---------------------------------------------------------------------------
+const NO_FALLBACK_REASON = /131026|not on whatsapp|not a whatsapp|invalid (phone|number)|stop receiving|opted out/i;
+
+async function fallbackReceiptViaGupshup(messageId, reason = "") {
+  const id = String(messageId || "").trim();
+  if (!id) return { ok: false, skipped: true, reason: "no_message_id" };
+  if (NO_FALLBACK_REASON.test(String(reason || ""))) return { ok: false, skipped: true, reason: "not_fixable_by_another_number" };
+  if (!isGupshupReceiptConfigured()) return { ok: false, skipped: true, reason: "gupshup_not_configured" };
+
+  const found = await donationModel.findOne({ whatsappMessageId: id }).select("_id whatsappProvider whatsappFallbackAt");
+  if (!found) return { ok: false, skipped: true, reason: "not_found" };
+  if (found.whatsappFallbackAt) return { ok: true, skipped: true, reason: "already_fell_back" };
+
+  // Claim it. Only one caller gets the document back; the rest see null and stop.
+  const donation = await donationModel.findOneAndUpdate(
+    { _id: found._id, whatsappMessageId: id, whatsappFallbackAt: { $in: [null, undefined] } },
+    {
+      whatsappFallbackAt: new Date(),
+      whatsappFallbackError: null,
+      whatsappDeliveryStatus: "failed",
+      whatsappReceiptError: `WhatsApp delivery failed: ${String(reason || "reported failed").slice(0, 200)}`,
+    },
+    { new: true }
+  );
+  if (!donation) return { ok: true, skipped: true, reason: "already_fell_back" };
+  if (!donation.donorMobile || !donation.receiptNumber) {
+    await donationModel.findByIdAndUpdate(donation._id, { whatsappFallbackError: "no phone number or no receipt number" });
+    return { ok: false, skipped: true, reason: "nothing_to_send" };
+  }
+
+  const amountText = Number(donation.amount || 0).toLocaleString("en-IN");
+  const filename = `Donation_Receipt_${String(donation.donorName || "Donor").replace(/\s+/g, "_")}.pdf`;
+  try {
+    const pdfBytes = await generateReceiptBuffer(donation._id);
+    const sendResult = await sendReceiptWhatsappViaGupshup({
+      phone: donation.donorMobile,
+      donorName: donation.donorName || "Donor",
+      amountText,
+      sevaName: donation.sevaName || donation.type || "Seva",
+      pdfBytes,
+      filename,
+      donationId: donation._id.toString(),
+      gupshupOnly: true,
+    });
+    await donationModel.findByIdAndUpdate(donation._id, {
+      whatsappProvider: "gupshup",
+      whatsappMessageId: (sendResult && (sendResult.messageId || sendResult.message_wamid || sendResult.wamid)) || null,
+      whatsappDeliveryStatus: "submitted",
+      whatsappDeliveredAt: null,
+      whatsappReceiptError: null,
+    });
+    return { ok: true, sent: true, donationId: donation._id.toString() };
+  } catch (e) {
+    const message = e && e.message ? e.message : String(e);
+    console.error("Receipt fallback via Gupshup failed for donation", donation._id.toString(), message);
+    await donationModel.findByIdAndUpdate(donation._id, { whatsappFallbackError: message.slice(0, 300) });
+    return { ok: false, error: message };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // BULK RESEND — for receipts that never went out during a provider outage.
 //
 // Written for the Flaxxa spam/quality limit: for a window of hours, every
@@ -712,4 +784,4 @@ async function handleSubscriptionCharged(payload, { sendWhatsApp = true } = {}) 
   return { ok: true, donationId: targetDonationId.toString() };
 }
 
-module.exports = { completeDonation, markDonationCompleted, runPostCompletionPipeline, sendDonationWhatsAppReceipt, resendRecentFailedReceipts, handleSubscriptionCharged, invalidateDonationCaches };
+module.exports = { completeDonation, markDonationCompleted, runPostCompletionPipeline, sendDonationWhatsAppReceipt, resendRecentFailedReceipts, fallbackReceiptViaGupshup, handleSubscriptionCharged, invalidateDonationCaches };

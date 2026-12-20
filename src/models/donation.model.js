@@ -210,6 +210,10 @@ const donationSchema = new mongoose.Schema({
   // RECEIPT_WHATSAPP_PROVIDER, so "which one sent this?" can't be answered
   // from the current env alone when investigating an old delivery.
   whatsappProvider: { type: String },
+  // The Omni receipt failed at Meta and was sent again from the Gupshup number: when, and why it could not be.
+  // Set once, before the send, so a donor never gets the fallback twice.
+  whatsappFallbackAt: { type: Date },
+  whatsappFallbackError: { type: String },
 
   // When the plain 'regular_donation_success_message' acknowledgement went
   // out. This is deliberately NOT whatsappReceiptSentAt: that message carries
