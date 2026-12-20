@@ -505,6 +505,13 @@ async function runPendingReminders() {
       // until the subscription activates, and the donor already authorised
       // autopay, so a "donation not confirmed" nudge would be wrong here.
       isRecurring: { $ne: true },
+      // Never nudge donors of the standalone /donations page family
+      // (donations, donations/<anything>, "/donations", legacy type:"Donation").
+      // Same scope as donationAdmin.controller's DONATIONS_DOMAIN filter.
+      $nor: [
+        { sourcePage: /^\/?donations(\/|$)/ },
+        { type: "Donation" },
+      ],
       // The donor opened PhonePe / a UPI app from the fallback (and may have
       // paid there) or told us they paid; an admin is matching it, so a
       // "payment pending" nudge would be wrong.
