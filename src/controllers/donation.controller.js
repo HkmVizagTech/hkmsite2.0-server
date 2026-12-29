@@ -3,6 +3,7 @@ const { cleanPan, isValidPan, PAN_MESSAGE } = require('../utils/pan');
 const { groupSevaTotals } = require('../utils/sevaGroup');
 const { marketingDonationMatch } = require('../utils/marketingUtm');
 const { donationModel } = require("../models/donation.model");
+const { englishNameOf } = require("../utils/toEnglish");
 const { createRazorpayInstance } = require("./payment.controller");
 const { IST, istDayStart, istDayEnd } = require("../config/timezone");
 
@@ -844,7 +845,7 @@ const donationController = {
         donationModel.aggregate([{ $match: filter }, { $group: { _id: null, sum: { $sum: "$amount" } } }]),
       ]);
 
-      res.status(200).json({ donations, total, page, limit, totalAmount: totalAmountAgg[0]?.sum || 0 });
+      res.status(200).json({ donations: donations.map((d) => ({ ...d, donorNameEnglish: englishNameOf(d.donorName) })), total, page, limit, totalAmount: totalAmountAgg[0]?.sum || 0 });
     } catch (err) {
       console.error('donation list error', err);
       res.status(500).json({ message: "Server error" });

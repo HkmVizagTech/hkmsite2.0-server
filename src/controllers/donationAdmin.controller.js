@@ -9,6 +9,7 @@
 
 const fs = require("fs");
 const { donationModel } = require("../models/donation.model");
+const { englishNameOf } = require("../utils/toEnglish");
 const { uploadToR2 } = require("../utils/r2");
 const { createRazorpayInstance } = require("./payment.controller");
 const { completeDonation } = require("../services/paymentCompletion.service");
@@ -280,6 +281,7 @@ const donationAdminController = {
           id: txn.razorpayPaymentId || `TXN${txn._id.toString().slice(-6).toUpperCase()}`,
           serialNo: txn.serialNo,
           donorName: txn.donorName,
+          donorNameEnglish: englishNameOf(txn.donorName),
           donorEmail: txn.donorEmail,
           donorMobile: txn.donorMobile,
           amount: txn.amount,

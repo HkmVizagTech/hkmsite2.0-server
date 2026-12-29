@@ -353,4 +353,9 @@ function toEnglish(value) {
     .trim();
 }
 
-module.exports = { toEnglish, transliterate, hasIndic };
+/** English spelling of a name typed in another script, or undefined when it is already in English letters. */
+function englishNameOf(value) {
+  return value && hasIndic(value) ? toEnglish(value) : undefined;
+}
+
+module.exports = { toEnglish, transliterate, hasIndic, englishNameOf };
