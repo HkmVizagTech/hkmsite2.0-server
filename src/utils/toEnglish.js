@@ -61,7 +61,7 @@ const DANDA = 0x64;
 const DOUBLE_DANDA = 0x65;
 const DIGIT0 = 0x66;
 // Nukta on a plain consonant (Devanagari style): ज़ → z, फ़ → f, ड़ → r …
-const NUKTA_MAP = { 0x15: "q", 0x16: "kh", 0x17: "gh", 0x1c: "z", 0x21: "r", 0x22: "rh", 0x2b: "f", 0x2f: "y" };
+const NUKTA_MAP = { 0x38: "sh", 0x15: "q", 0x16: "kh", 0x17: "gh", 0x1c: "z", 0x21: "r", 0x22: "rh", 0x2b: "f", 0x2f: "y" };
 // Tamil uses ச for both "s" and "ch"; names overwhelmingly read "s".
 const TAMIL_OVERRIDES = { 0x1a: "s" };
 const LABIALS = new Set(["p", "ph", "b", "bh", "m"]);
@@ -102,7 +102,7 @@ function blockOf(code) {
 
 /** True if the text contains any character from the Indic blocks. */
 function hasIndic(text) {
-  return /[ऀ-ൿ]/.test(String(text || ""));
+  return /[ऀ-ൿ؀-ۿݐ-ݿ]/.test(String(text || ""));
 }
 
 /**
@@ -157,7 +157,7 @@ function transliterate(text) {
       let latin = CONSONANTS[off];
       if (b.name === "tamil" && TAMIL_OVERRIDES[off] !== undefined) latin = TAMIL_OVERRIDES[off];
       // va as the second letter of a cluster reads "w": ద్వారక → Dwaraka
-      if (off === 0x35 && afterVirama) latin = "w";
+      if (off === 0x35 && afterVirama && b.name !== "tamil") latin = "w";
       // శ before ర/వ in a cluster reads "s": శ్రీనివాస్ → Srinivas, ఈశ్వర → Eswara
       if (off === 0x36 && !b.north) {
         const n1 = chars[i + 1] ? chars[i + 1].codePointAt(0) - b.start : -1;
@@ -174,6 +174,21 @@ function transliterate(text) {
       // (முருகன் → Murugan, பாண்டியன் → Pandiyan)
       if (b.name === "tamil" && TAMIL_VOICED[off] && /[aeiou]$|(?:n|m|ng)$/.test(out) && wordAksharas > 0) {
         latin = TAMIL_VOICED[off];
+      }
+      // Tamil ட்ச is the "ksh" cluster: லட்சுமி → Lakshmi
+      if (b.name === "tamil" && off === 0x1f) {
+        const v = chars[i + 1] ? chars[i + 1].codePointAt(0) - b.start : -1;
+        const c = chars[i + 2] ? chars[i + 2].codePointAt(0) - b.start : -1;
+        if (v === VIRAMA && c === 0x1a) {
+          out += "ksh";
+          i += 2;
+          lastWasConjunct = afterVirama;
+          afterVirama = false;
+          lastConsonant = "sh";
+          pendingA = true;
+          wordAksharas++;
+          continue;
+        }
       }
       // nukta right after this consonant changes it (ज़ → z)
       const next = chars[i + 1] ? chars[i + 1].codePointAt(0) - b.start : -1;
@@ -206,7 +221,16 @@ function transliterate(text) {
       wordAksharas++;
       continue;
     }
-    if (off === ANUSVARA || off === CANDRABINDU) {
+    // Malayalam chillu letters (word-final ൻ ർ ൽ ൾ ൺ ൿ): ശ്രീകുമാർ → Sreekumar
+    if (b.name === "malayalam" && off >= 0x7a && off <= 0x7f) {
+      flushA(false);
+      out += { 0x7a: "n", 0x7b: "n", 0x7c: "r", 0x7d: "l", 0x7e: "l", 0x7f: "k" }[off];
+      wordAksharas++;
+      continue;
+    }
+    // Gurmukhi addak (doubles the next sound) is dropped; tippi/bindi act as anusvara
+    if (b.name === "gurmukhi" && off === 0x71) continue;
+    if (off === ANUSVARA || off === CANDRABINDU || (b.name === "gurmukhi" && off === 0x70)) {
       flushA(false);
       // "m" before p/b/m and at the end of a word, "n" before anything else
       const nxt = chars[i + 1];
@@ -215,7 +239,7 @@ function transliterate(text) {
       const nLatin = nb && CONSONANTS[nOff] !== undefined ? CONSONANTS[nOff] : null;
       // South-Indian names write it "m" before sh/s/h/y/r/l/v too (వంశీ → Vamshi)
       const southM = !b.north && nLatin && /^(sh|s|h|y|r|l|v)$/.test(nLatin);
-      out += !nLatin ? (off === ANUSVARA ? "m" : "n") : LABIALS.has(nLatin) || southM ? "m" : "n";
+      out += !nLatin ? (off === ANUSVARA || off === 0x70 ? "m" : "n") : LABIALS.has(nLatin) || southM ? "m" : "n";
       continue;
     }
     if (off === VISARGA) {
@@ -245,6 +269,67 @@ function transliterate(text) {
   return out;
 }
 
+
+// ---- Arabic script (Urdu) -------------------------------------------------
+// Urdu is written without short vowels, so this is an approximation: letters
+// are mapped one-to-one, written vowel marks are honoured when present, and an
+// "a" is put between consonants that have no vowel. Very common names come
+// from a small list so they read the usual way.
+const AR_WORDS = {
+  "محمد": "Mohammed", "مُحَمَّد": "Mohammed", "احمد": "Ahmed", "أحمد": "Ahmed", "علی": "Ali", "علي": "Ali",
+  "خان": "Khan", "شیخ": "Shaikh", "سید": "Syed", "بیگ": "Baig", "پٹیل": "Patel", "حسین": "Hussain",
+  "عبدالله": "Abdullah", "عبداللہ": "Abdullah", "فاطمہ": "Fatima", "فاطمة": "Fatima", "کمار": "Kumar",
+  "شرما": "Sharma", "راؤ": "Rao", "ریڈی": "Reddy", "سنگھ": "Singh",
+};
+const AR_LETTERS = {
+  "ا": "a", "آ": "a", "أ": "a", "إ": "i", "ء": "", "ئ": "y", "ؤ": "u", "ب": "b", "پ": "p", "ت": "t", "ٹ": "t", "ث": "s",
+  "ج": "j", "چ": "ch", "ح": "h", "خ": "kh", "د": "d", "ڈ": "d", "ذ": "z", "ر": "r", "ڑ": "r", "ز": "z", "ژ": "zh",
+  "س": "s", "ش": "sh", "ص": "s", "ض": "z", "ط": "t", "ظ": "z", "ع": "a", "غ": "gh", "ف": "f", "ق": "q",
+  "ک": "k", "ك": "k", "گ": "g", "ل": "l", "م": "m", "ن": "n", "ں": "n", "ہ": "h", "ھ": "h", "ه": "h", "ە": "h", "ة": "a",
+};
+const AR_VOWEL_LETTERS = new Set(["ا", "آ", "أ", "إ", "و", "ی", "ي", "ے", "ئ", "ؤ", "ع"]);
+const AR_MARKS = { "َ": "a", "ِ": "i", "ُ": "u" };
+const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+function arabicWord(word) {
+  if (AR_WORDS[word] !== undefined) return AR_WORDS[word];
+  const chars = Array.from(word);
+  let out = "";
+  let lastWasConsonant = false;
+  const hasMarks = chars.some((c) => AR_MARKS[c] !== undefined);
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === "ّ") { out += out.slice(-1); continue; } // shadda doubles the previous letter
+    if (c === "ْ" || c === "ٰ" || c === "ً" || c === "ٌ" || c === "ٍ" || c === "ـ") continue;
+    if (AR_MARKS[c] !== undefined) { out += AR_MARKS[c]; lastWasConsonant = false; continue; }
+    const d = AR_DIGITS.indexOf(c);
+    if (d >= 0) { out += String(d); continue; }
+    if (c === "و" || c === "ۆ") {
+      // و: consonant "w" at the start of a word, otherwise the vowel "u"
+      out += out === "" ? "w" : "u";
+      lastWasConsonant = false;
+      continue;
+    }
+    if (c === "ی" || c === "ي" || c === "ے") {
+      const last = i === chars.length - 1;
+      out += out === "" ? "y" : last ? (c === "ے" ? "e" : "i") : "i";
+      lastWasConsonant = false;
+      continue;
+    }
+    const latin = AR_LETTERS[c];
+    if (latin === undefined) { out += c; lastWasConsonant = false; continue; }
+    const isVowelLetter = AR_VOWEL_LETTERS.has(c);
+    if (!isVowelLetter && lastWasConsonant && !hasMarks) out += "a"; // no written vowel between two consonants
+    out += latin;
+    lastWasConsonant = !isVowelLetter && latin !== "";
+  }
+  return out;
+}
+
+function arabicToLatin(text) {
+  return text.replace(/[؀-ۿݐ-ݿ]+/g, (run) => run.split(/\s+/).map(arabicWord).join(" "));
+}
+
 const titleCase = (s) =>
   s.replace(/[A-Za-z][A-Za-z']*/g, (w) => (w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w));
 
@@ -262,7 +347,7 @@ function toEnglish(value) {
     if (nextToDot && LETTER_NAMES[w] !== undefined) return LETTER_NAMES[w];
     return COMMON_WORDS[w] !== undefined ? COMMON_WORDS[w] : w;
   });
-  return titleCase(transliterate(replaced).replace(/ayi\b/g, "ai")) // సాయి → Sai
+  return titleCase(arabicToLatin(transliterate(replaced)).replace(/ayi\b/g, "ai")) // సాయి → Sai
     .replace(/\s+/g, " ")
     .replace(/\s+([,.])/g, "$1")
     .trim();
